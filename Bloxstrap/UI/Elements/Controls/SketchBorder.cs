@@ -56,35 +56,24 @@ namespace Bloxstrap.UI.Elements.Controls
 
         private readonly int _randomSeed = Random.Shared.Next(1, int.MaxValue);
 
-        /// <summary>The logo's green marker hatching, for anything that wants it.</summary>
+        /// <summary>
+        /// The logo's green marker hatching, for anything that wants it. The greens are close together so text on it stays
+        /// readable, and the stripes are a repeating gradient rather than a tiled picture, which got blotchy when scaled.
+        /// </summary>
         public static readonly Brush HatchBrush = CreateHatchBrush();
 
         private static Brush CreateHatchBrush()
         {
-            var group = new DrawingGroup();
-            group.Children.Add(new GeometryDrawing(new SolidColorBrush(Color.FromRgb(0x34, 0xD7, 0x26)), null, new RectangleGeometry(new Rect(0, 0, 12, 12))));
+            var light = Color.FromRgb(0x45, 0xF2, 0x34);
+            var shade = Color.FromRgb(0x37, 0xDF, 0x28);
 
-            var bright = new Pen(new SolidColorBrush(Color.FromRgb(0x3C, 0xF0, 0x2A)), 4.2);
-            var dark = new Pen(new SolidColorBrush(Color.FromRgb(0x27, 0xB5, 0x2B)), 1.4);
-
-            // diagonal strokes, continued across the tile edges so the pattern joins up
-            foreach (var (pen, offset) in new[] { (bright, 0.0), (dark, 6.0) })
+            var brush = new LinearGradientBrush
             {
-                for (int k = -1; k <= 1; k++)
-                {
-                    double shift = k * 12 + offset;
-                    group.Children.Add(new GeometryDrawing(null, pen, new LineGeometry(new Point(shift - 2, 14), new Point(shift + 14, -2))));
-                }
-            }
-
-            group.Freeze();
-
-            var brush = new DrawingBrush(group)
-            {
-                TileMode = TileMode.Tile,
-                Viewport = new Rect(0, 0, 12, 12),
-                ViewportUnits = BrushMappingMode.Absolute,
-                Stretch = Stretch.None
+                MappingMode = BrushMappingMode.Absolute,
+                SpreadMethod = GradientSpreadMethod.Repeat,
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(6, 8),
+                GradientStops = { new(light, 0), new(light, 0.56), new(shade, 0.66), new(shade, 0.9), new(light, 1) }
             };
 
             brush.Freeze();

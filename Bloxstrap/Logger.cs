@@ -14,7 +14,9 @@
 
         public string AsDocument => String.Join('\n', History);
 
-        public void Initialize(bool useTempDir = false)
+        /// <param name="allowSameSecond">Take the next free name if another PSYstrap started in the same second, instead of
+        /// giving up (which the caller treats as the same launch arriving twice, and quits).</param>
+        public void Initialize(bool useTempDir = false, bool allowSameSecond = false)
         {
             const string LOG_IDENT = "Logger::Initialize";
 
@@ -22,6 +24,9 @@
             string timestamp = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'");
             string filename = $"{App.ProjectName}_{timestamp}.log";
             string location = Path.Combine(directory, filename);
+
+            for (int i = 2; allowSameSecond && File.Exists(location) && i < 100; i++)
+                location = Path.Combine(directory, $"{App.ProjectName}_{timestamp}_{i}.log");
 
             WriteLine(LOG_IDENT, $"Initializing at {location}");
 

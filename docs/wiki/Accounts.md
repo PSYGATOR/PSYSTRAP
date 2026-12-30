@@ -23,7 +23,17 @@ Tick the accounts you want, choose where to send them and click Launch:
 
 For the last two, type the place ID. It's the number in the game link: roblox.com/games/**1234567890**/...
 
-They open one at a time, about 12 seconds apart, each in its own window. Multi instance gets turned on automatically.
+They all open at the same moment, each in its own window. Multi instance gets turned on automatically. If your PC struggles with that, turn off "Open accounts all at once" and they open one by one, about 12 seconds apart.
+
+## Bring my alts
+
+One button that sends all your alts to the server you're in. It's in the [in-game menu](Overlay.md#in-game-menu) (tap or hold Insert), and next to each window in the Instances window as "Bring alts here".
+
+- Alts that are already in your server stay where they are.
+- Alts in another server or game get closed and reopened in yours.
+- Alts that aren't open yet get a new window.
+
+If the server doesn't have room for everyone, it says who didn't fit. To leave an account out, untick "Comes with Bring my alts" next to it in the Instances window, or switch it off on the menu's Alts page. Some games put you in a special server nobody can be sent to from outside, and then it tells you that instead.
 
 ## How long do they last?
 

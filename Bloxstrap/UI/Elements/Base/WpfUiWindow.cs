@@ -10,7 +10,7 @@ namespace Bloxstrap.UI.Elements.Base
 {
     public abstract class WpfUiWindow : UiWindow
     {
-        private readonly IThemeService _themeService = new ThemeService();
+        private static readonly IThemeService _themeService = new ThemeService();
 
         // PSYstrap: the backdrop this window asked for in XAML, while the PSY theme has replaced it
         private BackgroundType? _replacedBackdrop;
@@ -23,6 +23,18 @@ namespace Bloxstrap.UI.Elements.Base
         public static bool IsPsyTheme => App.Settings.Prop.Theme == Enums.Theme.PSY;
 
         public void ApplyTheme()
+        {
+            ApplyAppTheme();
+            ApplyPsyBackdrop();
+
+#if QA_BUILD
+            this.BorderBrush = System.Windows.Media.Brushes.Red;
+            this.BorderThickness = new Thickness(4);
+#endif
+        }
+
+        /// <summary>The app-wide half: theme, accent colours and PSYstrap's own dictionary.</summary>
+        public static void ApplyAppTheme()
         {
             const int customThemeIndex = 2; // index for CustomTheme merged dictionary
 
@@ -37,13 +49,6 @@ namespace Bloxstrap.UI.Elements.Base
             string dictName = IsPsyTheme ? "PSY" : Enum.GetName(App.Settings.Prop.Theme.GetFinal())!;
             var dict = new ResourceDictionary { Source = new Uri($"pack://application:,,,/UI/Style/{dictName}.xaml") };
             Application.Current.Resources.MergedDictionaries[customThemeIndex] = dict;
-
-            ApplyPsyBackdrop();
-
-#if QA_BUILD
-            this.BorderBrush = System.Windows.Media.Brushes.Red;
-            this.BorderThickness = new Thickness(4);
-#endif
         }
 
         /// <summary>

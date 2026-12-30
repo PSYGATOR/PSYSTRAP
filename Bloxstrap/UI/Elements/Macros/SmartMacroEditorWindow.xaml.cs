@@ -45,6 +45,9 @@ namespace Bloxstrap.UI.Elements.Macros
             var previousState = WindowState;
             WindowState = System.Windows.WindowState.Minimized;
 
+            // a shader would put its own colours in the picture
+            using var shadersAway = Integrations.Shaders.ShaderOverlay.HideForCapture();
+
             try
             {
                 if (IsIconic(window))

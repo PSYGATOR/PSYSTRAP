@@ -18,6 +18,7 @@ A Roblox launcher based on Bloxstrap, with an overlay, multi instance, saved acc
 Everything Bloxstrap does (mods, fast flags, Discord status, etc.), plus:
 
 - **Overlay** - FPS, CPS, RAM, session time, a clock, server player count and today's playtime in the corner of Roblox. Press Insert in game for a menu with the FPS cap, potato mode and a "go to smallest server" button.
+- **Shaders** - make any game look hand drawn, wet and reflective, neon, like a comic book and more. Picked from the in-game menu, and nothing goes into Roblox. Roblox hasn't said if they're fine with this kind, so use it at your own risk.
 - **Multi instance** - run as many Roblox windows as you want. There's a window to manage them (lower their priority, trim RAM, tile them on screen).
 - **Saved accounts** - log in once on the normal Roblox login page and you can open that account later in one click, even straight into the server your main is in.
 - **Macros** - F6 to record, F7 to play.
@@ -56,7 +57,7 @@ It doesn't inject anything into Roblox or touch its memory. It only changes Robl
 
 You need Windows 10 or 11 and the [.NET 6 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/6.0) (Windows will ask to install it if you don't have it). It updates itself when there's a new release.
 
-Hotkeys in game: **Insert** menu, **F6** record macro, **F7** play macro, **F8** smart macro.
+Hotkeys in game: **Insert** menu (hold it for the quick wheel), **F6** record macro, **F7** play macro, **F8** smart macro.
 
 How everything works is in the [wiki](https://psygator.github.io/PSYSTRAP/wiki/).
 

@@ -78,9 +78,32 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>Move Roblox screenshots into a folder per game.</summary>
         public bool OrganiseScreenshots { get; set; } = false;
 
+        /// <summary>Tell Windows to run Roblox on the faster graphics card (PCs with two). Set by the lag check.</summary>
+        public bool PreferFastGpu { get; set; } = false;
+
+        public GameUpdateSettings GameUpdates { get; set; } = new();
+
         public BoosterSettings Booster { get; set; } = new();
 
         public WebhookSettings Webhook { get; set; } = new();
+    }
+
+    /// <summary>A game to watch for updates.</summary>
+    public class WatchedGame
+    {
+        public long UniverseId { get; set; }
+
+        public long PlaceId { get; set; }
+
+        public string Name { get; set; } = "";
+    }
+
+    /// <summary>Alerts when a game on the list gets an update.</summary>
+    public class GameUpdateSettings
+    {
+        public bool Enabled { get; set; } = false;
+
+        public List<WatchedGame> Games { get; set; } = new();
     }
 
     /// <summary>High performance power plan (and closing apps you pick) while Roblox runs.</summary>
@@ -108,6 +131,8 @@ namespace Bloxstrap.Models.Persistable
         public bool OnSmartMacro { get; set; } = false;
 
         public bool OnFriendJoin { get; set; } = false;
+
+        public bool OnGameUpdate { get; set; } = true;
 
         public bool OnSchedule { get; set; } = true;
     }

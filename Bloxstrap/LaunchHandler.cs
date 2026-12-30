@@ -38,6 +38,21 @@ namespace Bloxstrap
             }
         }
 
+        /// <summary>Stays on the UI thread, the popup needs it.</summary>
+        private static async Task CheckGameUpdatesAsync()
+        {
+            try
+            {
+                await Integrations.GameUpdates.RunAsync();
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException("LaunchHandler::CheckGameUpdatesAsync", ex);
+            }
+
+            App.Terminate();
+        }
+
         public static void ProcessLaunchArgs()
         {
             const string LOG_IDENT = "LaunchHandler::ProcessLaunchArgs";
@@ -95,6 +110,23 @@ namespace Bloxstrap
                 long.TryParse(App.LaunchSettings.ServersFlag.Data, out long placeId);
                 new UI.Elements.Servers.ServerBrowserWindow(placeId).ShowDialog();
                 App.Terminate();
+            }
+            else if (App.LaunchSettings.LagCheckFlag.Active)
+            {
+                App.Logger.WriteLine(LOG_IDENT, "Opening the lag check");
+                int.TryParse(App.LaunchSettings.LagCheckFlag.Data, out int robloxPid);
+                new UI.Elements.Tools.LagCheckWindow(robloxPid).ShowDialog();
+                App.Terminate();
+            }
+            else if (App.LaunchSettings.FixRobloxFlag.Active)
+            {
+                App.Logger.WriteLine(LOG_IDENT, "Opening Fix Roblox");
+                new UI.Elements.Tools.FixRobloxWindow().ShowDialog();
+                App.Terminate();
+            }
+            else if (App.LaunchSettings.GameUpdatesFlag.Active)
+            {
+                _ = CheckGameUpdatesAsync();
             }
             else if (App.LaunchSettings.InstanceManagerFlag.Active)
             {

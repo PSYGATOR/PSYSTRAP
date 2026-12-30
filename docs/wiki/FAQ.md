@@ -1,7 +1,9 @@
 # FAQ
 
 **Will I get banned?**
-PSYstrap doesn't inject into Roblox, touch its memory or bypass the anti-cheat. It changes the same files Bloxstrap does and sends normal keyboard/mouse input. But macros are still automation, and some games have their own rules against AFK macros, so that part's up to you and the game.
+It depends on what you use. PSYstrap doesn't inject into Roblox, touch its memory or bypass the anti-cheat, and it changes the same files Bloxstrap does.
+
+Macros, smart macros and anti-AFK are the risky part. Roblox's [third party app policy](https://en.help.roblox.com/hc/en-us/articles/37924211313044-Creator-Third-Party-App-Policy) doesn't allow apps to fake clicks or automate things like moving in a game, with possible exceptions for games built around being AFK. We don't know if they'd use that against a strap, but you could get banned for it. They only do something if you turn them on or start them, so leave them off if you don't want the risk. Some games have their own rules against macros as well.
 
 **Is this made by Roblox or the Bloxstrap people?**
 No. It's based on [Bloxstrap](https://github.com/bloxstraplabs/bloxstrap) (MIT license) but it's a separate project.
@@ -10,6 +12,12 @@ No. It's based on [Bloxstrap](https://github.com/bloxstraplabs/bloxstrap) (MIT l
 Not really. If you cap Roblox's connection you just rubber band and disconnect. Potato mode makes each window download a lot less, and minimizing windows you're not using helps too.
 
 ## Common problems
+
+**Roblox won't open, crashes on start or acts weird**
+Press "Fix Roblox" on the Home page. It checks if Roblox itself is down, closes Roblox, clears its cache and installs a fresh copy. Your mods, PSYstrap settings and Roblox settings stay, and you stay signed in. Games download their stuff again the first time you open them. Close Roblox Studio first, it uses the same cache.
+
+**My game lags**
+Press "Lag check" on the Home page, or "Why am I lagging?" in the Insert menu while you're playing. See [Overlay](Overlay.md#in-game-menu).
 
 **Settings or the shortcuts won't open after installing**
 You probably installed from an exe in a `bin` folder. Get `PSYstrap.exe` from the [releases](https://github.com/PSYGATOR/PSYSTRAP/releases/latest) and run that instead.
@@ -24,7 +32,7 @@ See [Overlay](Overlay.md#fps-says-na).
 It doesn't work in exclusive fullscreen, use windowed or F11. It also hides when Roblox isn't the focused window.
 
 **The FPS cap didn't change**
-Roblox only reads it when it starts. Use "Restart Roblox to apply" in the in-game menu.
+Roblox only reads it when it starts. Use "Restart to apply" on the Speed page of the in-game menu.
 
 **Opening a second Roblox just switches to the first one**
 Turn on Multi-instance in the Instances window and close all your Roblox windows once.

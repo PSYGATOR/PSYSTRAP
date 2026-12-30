@@ -289,13 +289,17 @@ namespace Bloxstrap.UI.ViewModels.Settings
 
         public ICommand InstancesCommand => new RelayCommand(() => Process.Start(Paths.Process, "-instances"));
 
+        public ICommand LagCheckCommand => new RelayCommand(() => Process.Start(Paths.Process, "-lagcheck"));
+
+        public ICommand FixRobloxCommand => new RelayCommand(() => Process.Start(Paths.Process, "-fixroblox"));
+
         public ICommand ServerBrowserCommand => new RelayCommand(() => Process.Start(Paths.Process, "-servers"));
 
         public ICommand AfkSetupCommand => new RelayCommand(() =>
         {
             App.Settings.Save();
             Process.Start(Paths.Process, "-afksetup");
-            SetStatus("Opening your AFK setup, about 12 seconds apart.");
+            SetStatus("Opening your AFK setup...");
         });
 
         public HomeViewModel()

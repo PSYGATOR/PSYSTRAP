@@ -44,7 +44,7 @@ namespace Bloxstrap.UI.Elements.Overlay
 
             if (!_countersVisible)
             {
-                MenuHintText.Text = $"{settings.MenuKey.ToEnumName()}: PSYstrap menu";
+                MenuHintText.Text = MenuHintFor(settings);
                 return;
             }
 
@@ -55,7 +55,7 @@ namespace Bloxstrap.UI.Elements.Overlay
             ClockWidget.Visibility = settings.ShowClock ? Visibility.Visible : Visibility.Collapsed;
             ServerWidget.Visibility = settings.ShowServer ? Visibility.Visible : Visibility.Collapsed;
             PlaytimeWidget.Visibility = settings.ShowPlaytime ? Visibility.Visible : Visibility.Collapsed;
-            MenuHintText.Text = $"{settings.MenuKey.ToEnumName()}: PSYstrap menu";
+            MenuHintText.Text = MenuHintFor(settings);
 
             if (!framerateAvailable)
             {
@@ -85,6 +85,9 @@ namespace Bloxstrap.UI.Elements.Overlay
             foreach (var widget in new[] { FramerateWidget, ClicksWidget, MemoryWidget, SessionWidget, ClockWidget, ServerWidget, PlaytimeWidget })
                 widget.Visibility = Visibility.Collapsed;
         }
+
+        private static string MenuHintFor(OverlaySettings settings) =>
+            $"{settings.MenuKey.ToEnumName()}: PSYstrap menu" + (settings.HoldForWheel ? "  (hold: wheel)" : "");
 
         public void ShowMenuHint(bool show) => MenuHint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
 

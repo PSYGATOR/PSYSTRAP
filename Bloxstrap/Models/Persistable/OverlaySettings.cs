@@ -9,6 +9,12 @@ namespace Bloxstrap.Models.Persistable
 
         public OverlayMenuKey MenuKey { get; set; } = OverlayMenuKey.Insert;
 
+        /// <summary>Holding the menu key opens the quick wheel; a tap opens the full menu.</summary>
+        public bool HoldForWheel { get; set; } = true;
+
+        /// <summary>The shader drawn over Roblox.</summary>
+        public ShaderLook Shader { get; set; } = ShaderLook.None;
+
         public OverlayCorner Corner { get; set; } = OverlayCorner.BottomLeft;
 
         public bool ShowFramerate { get; set; } = true;

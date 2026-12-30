@@ -65,6 +65,10 @@
                         <ui:Button Icon="Window24" Content="Instances" Command="{Binding InstancesCommand}" />
                         <ui:Button Margin="6,0,0,0" Icon="Globe24" Content="Servers" Command="{Binding ServerBrowserCommand}" />
                     </WrapPanel>
+                    <WrapPanel Margin="0,6,0,0" HorizontalAlignment="Right">
+                        <ui:Button Icon="TopSpeed24" Content="Lag check" ToolTip="Why am I lagging?" Command="{Binding LagCheckCommand}" />
+                        <ui:Button Margin="6,0,0,0" Icon="WrenchScrewdriver24" Content="Fix Roblox" ToolTip="Roblox won't open or acts weird? Clean it up and reinstall it" Command="{Binding FixRobloxCommand}" />
+                    </WrapPanel>
                     <ui:Button Margin="0,6,0,0" HorizontalAlignment="Stretch" Icon="Rocket24" Content="Open my AFK setup" Command="{Binding AfkSetupCommand}" Visibility="{Binding AfkSetupVisibility, Mode=OneWay}" />
                 </StackPanel>
             </Grid>

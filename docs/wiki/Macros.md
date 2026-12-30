@@ -1,5 +1,7 @@
 # Macros
 
+> **Heads up: macros can break Roblox's rules.** Roblox's [third party app policy](https://en.help.roblox.com/hc/en-us/articles/37924211313044-Creator-Third-Party-App-Policy) doesn't allow apps to fake clicks or automate things like moving in a game. It says there may be exceptions for games that are built around being AFK. It's written for apps made for Roblox, and we don't know if they'd use it against a strap, but your account could get banned. That goes for macros, [smart macros](Smart-macros.md) and [anti-AFK](Gameplay.md#anti-afk). Check the rules of the game too, and use them at your own risk.
+
 ## Recording
 
 Press F6 in Roblox and you'll see REC on the overlay. Do whatever you want recorded (keys, clicks, mouse movement, scrolling), then press F6 again. It saves as "Macro 1", "Macro 2" etc. and gets selected.

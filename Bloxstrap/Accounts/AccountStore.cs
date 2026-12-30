@@ -13,6 +13,9 @@ namespace Bloxstrap.Accounts
 
         public DateTime Added { get; set; } = DateTime.Now;
 
+        /// <summary>Comes along when you press "Bring my alts".</summary>
+        public bool BringAlong { get; set; } = true;
+
         /// <summary>Base64 of the DPAPI-protected session cookie. Never written anywhere decrypted.</summary>
         public string ProtectedSession { get; set; } = "";
 
@@ -69,6 +72,17 @@ namespace Bloxstrap.Accounts
 
             Save(accounts);
             App.Logger.WriteLine("AccountStore::AddOrUpdate", $"Saved account {username} ({userId})");
+        }
+
+        public static void SetBringAlong(long userId, bool bring)
+        {
+            var accounts = Load();
+
+            if (accounts.FirstOrDefault(x => x.UserId == userId) is not SavedAccount account)
+                return;
+
+            account.BringAlong = bring;
+            Save(accounts);
         }
 
         public static void Remove(long userId)

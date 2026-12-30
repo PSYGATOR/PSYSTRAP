@@ -60,6 +60,7 @@ namespace Bloxstrap.UI.ViewModels.Instances
             if (placeId != _placeId)
             {
                 _placeId = placeId;
+                OnPropertyChanged(nameof(BringVisibility));
 
                 if (placeId == 0)
                 {
@@ -140,6 +141,10 @@ namespace Bloxstrap.UI.ViewModels.Instances
         internal TimeSpan LastCpuTime;
         internal DateTime LastSample = DateTime.MinValue;
 
+        /// <summary>Only while it's in a game: sends the other accounts to this window's server.</summary>
+        public Visibility BringVisibility => _placeId > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        public ICommand BringCommand => new RelayCommand(() => _ = _owner.BringAltsAsync(ProcessId));
         public ICommand FocusCommand => new RelayCommand(() => _owner.FocusClient(ProcessId));
         public ICommand MinimizeCommand => new RelayCommand(() => _owner.MinimizeClient(ProcessId));
         public ICommand TrimCommand => new RelayCommand(() => _owner.TrimClient(ProcessId));
@@ -288,6 +293,12 @@ namespace Bloxstrap.UI.ViewModels.Instances
             set => SaveSettings(settings => settings.MultiInstanceOptions.TrimAboveMB = value, nameof(TrimAboveMB));
         }
 
+        public bool LaunchAllAtOnce
+        {
+            get => App.Settings.Prop.MultiInstanceOptions.LaunchAllAtOnce;
+            set => SaveSettings(settings => settings.MultiInstanceOptions.LaunchAllAtOnce = value, nameof(LaunchAllAtOnce));
+        }
+
         public bool SpreadCpuCores
         {
             get => App.Settings.Prop.MultiInstanceOptions.SpreadCpuCores;
@@ -352,6 +363,42 @@ namespace Bloxstrap.UI.ViewModels.Instances
             {
                 ShowWindow(windows[i], SW_RESTORE);
                 MoveWindow(windows[i], area.Left + (i % columns) * width, area.Top + (i / columns) * height, width, height, true);
+            }
+        }
+
+        public string BringStatus { get; private set; } = "";
+
+        public Visibility BringStatusVisibility => BringStatus == "" ? Visibility.Collapsed : Visibility.Visible;
+
+        private bool _bringing;
+
+        internal async Task BringAltsAsync(int processId)
+        {
+            void Say(string text)
+            {
+                BringStatus = text;
+                OnPropertyChanged(nameof(BringStatus));
+                OnPropertyChanged(nameof(BringStatusVisibility));
+            }
+
+            if (_bringing)
+                return;
+
+            _bringing = true;
+
+            try
+            {
+                var session = Accounts.LiveSessions.List().FirstOrDefault(s => s.ProcessId == processId);
+                Say(session is null ? "That window isn't in a game anymore." : await Accounts.AltTools.BringAsync(session, Say));
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException("InstanceManager::BringAlts", ex);
+                Say($"Something went wrong: {ex.Message}");
+            }
+            finally
+            {
+                _bringing = false;
             }
         }
 

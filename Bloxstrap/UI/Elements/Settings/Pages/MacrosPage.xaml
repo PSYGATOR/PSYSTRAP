@@ -10,6 +10,11 @@
         <TextBlock FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                    Text="Record stuff you do in Roblox and play it back. F6 records and F7 plays in game, pick which macro F7 plays below." />
         <Border Height="3" Width="44" HorizontalAlignment="Left" CornerRadius="1.5" Margin="1,10,0,4" Background="{DynamicResource PsyCrownStripBrush}" />
+        <!-- Roblox's third party app policy, "Prohibited app actions"; the wiki has the link -->
+        <Border Margin="0,8,0,4" Padding="14,10" CornerRadius="8" BorderThickness="1" BorderBrush="#E9B632" Background="#22E9B632">
+            <TextBlock FontSize="13" TextWrapping="Wrap"
+                       Text="Heads up: macros and anti-AFK can break Roblox's rules. Their policy for apps doesn't allow faking clicks or automating things in a game, so your account could get banned. Use them at your own risk. The Macros page in the wiki has more." />
+        </Border>
         <overlay:MacroOptionsControl />
     </StackPanel>
 </ui:UiPage>

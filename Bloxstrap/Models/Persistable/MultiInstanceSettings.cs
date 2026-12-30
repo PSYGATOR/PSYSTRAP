@@ -24,6 +24,9 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>Give each background window its own CPU cores, so they don't all fight over the same ones.</summary>
         public bool SpreadCpuCores { get; set; } = false;
 
+        /// <summary>Open several accounts (or the AFK setup) at the same moment. Off = one at a time, 12 seconds apart.</summary>
+        public bool LaunchAllAtOnce { get; set; } = true;
+
         /// <summary>Turn-taking: which smart macro each instance slot runs (slot → smart macro name).</summary>
         public Dictionary<int, string> RotationMacros { get; set; } = new();
 

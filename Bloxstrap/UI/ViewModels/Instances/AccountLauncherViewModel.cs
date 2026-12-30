@@ -14,6 +14,17 @@ namespace Bloxstrap.UI.ViewModels.Instances
 
         public bool IsSelected { get; set; }
 
+        /// <summary>Comes along with "Bring my alts". Saved straight away.</summary>
+        public bool BringAlong
+        {
+            get => Account.BringAlong;
+            set
+            {
+                Account.BringAlong = value;
+                AccountStore.SetBringAlong(Account.UserId, value);
+            }
+        }
+
         public string Label => Account.Label;
 
         public string Details { get; }
@@ -64,7 +75,7 @@ namespace Bloxstrap.UI.ViewModels.Instances
     {
         private const string LOG_IDENT = "AccountLauncher";
 
-        // gap between launches so each client is up before the next starts
+        // gap between launches when "all at once" is off
         private static readonly TimeSpan LaunchGap = TimeSpan.FromSeconds(12);
 
         private bool _launching;
@@ -216,12 +227,8 @@ namespace Bloxstrap.UI.ViewModels.Instances
             }
 
             // several accounts at once needs multi-instance
-            if (!App.Settings.Prop.MultiInstance && (selected.Count > 1 || MultiInstance.GetRobloxProcesses().Any()))
-            {
-                App.Settings.Load(false);
-                App.Settings.Prop.MultiInstance = true;
-                App.Settings.Save();
-            }
+            if (selected.Count > 1 || MultiInstance.GetRobloxProcesses().Any())
+                Launching.EnsureMultiInstance();
 
             _launching = true;
 
@@ -245,6 +252,21 @@ namespace Bloxstrap.UI.ViewModels.Instances
                         SetStatus($"Note: that server only has {server.MaxPlayers - server.Playing} free slots.");
 
                     serverId = server.Id;
+                }
+
+                if (selected.Count > 1 && App.Settings.Prop.MultiInstanceOptions.LaunchAllAtOnce)
+                {
+                    SetStatus($"Signing in {selected.Count} accounts...");
+                    var tickets = await AltTools.GetTicketsAsync(selected);
+                    var ready = tickets.Where(t => t.Ticket is not null).ToList();
+                    var refused = tickets.Where(t => t.Ticket is null).Select(t => t.Account.Username).ToList();
+
+                    await Launching.StartClientsAsync(ready.Select(t => RobloxAuth.BuildLaunchLink(t.Ticket!, placeId, serverId, accessCode)).ToList());
+                    App.Logger.WriteLine(LOG_IDENT, $"Launched {ready.Count} accounts at once into place {placeId}");
+
+                    SetStatus((ready.Count > 0 ? $"Opening {ready.Count} account{(ready.Count == 1 ? "" : "s")} at once. " : "")
+                        + (refused.Count > 0 ? $"Couldn't sign in {String.Join(", ", refused)}. Remove and add {(refused.Count == 1 ? "it" : "them")} again." : ""));
+                    return;
                 }
 
                 for (int i = 0; i < selected.Count; i++)

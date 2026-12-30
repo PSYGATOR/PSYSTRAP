@@ -6,6 +6,8 @@ A smart macro looks at the Roblox window and does stuff when something shows up.
 
 Make one in Settings > Macros > Smart macros > New. Select it on that page, then press F8 in Roblox to start/stop it.
 
+Automating a game can break Roblox's rules and get your account banned. Read the warning on the [Macros](Macros.md) page first.
+
 ## 1. Screenshot
 
 Get Roblox on the screen you want to react to (the error, the full bag icon, whatever) and click "Screenshot Roblox". The editor moves out of the way while it takes it. You can also open a screenshot you saved before.

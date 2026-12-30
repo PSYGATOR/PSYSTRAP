@@ -62,13 +62,25 @@ namespace Bloxstrap
         /// <summary>Open the AFK setup (desktop shortcut).</summary>
         public LaunchFlag AfkSetupFlag              { get; } = new("afksetup");
 
+        /// <summary>With -player: more launch links to start at the same moment, each in its own window (base64 JSON list).</summary>
+        public LaunchFlag GroupFlag                 { get; } = new("group");
+
+        /// <summary>"Why am I lagging?" window (optional data: which Roblox process to look at).</summary>
+        public LaunchFlag LagCheckFlag              { get; } = new("lagcheck");
+
+        /// <summary>"Fix Roblox" window.</summary>
+        public LaunchFlag FixRobloxFlag             { get; } = new("fixroblox");
+
+        /// <summary>Check the watched games for updates, show an alert, quit. Windows' Task Scheduler runs this.</summary>
+        public LaunchFlag GameUpdatesFlag           { get; } = new("gameupdates");
+
         /// <summary>Server browser for a place.</summary>
         public LaunchFlag ServersFlag               { get; } = new("servers");
 
 #if DEBUG
         public bool BypassUpdateCheck => true;
 #else
-        public bool BypassUpdateCheck => UninstallFlag.Active || WatcherFlag.Active;
+        public bool BypassUpdateCheck => UninstallFlag.Active || WatcherFlag.Active || GameUpdatesFlag.Active;
 #endif
 
         public LaunchMode RobloxLaunchMode { get; set; } = LaunchMode.None;

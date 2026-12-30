@@ -48,6 +48,14 @@ namespace Bloxstrap.Accounts
             if (placeId != 0 && !isPrivate && !String.IsNullOrEmpty(serverId))
                 SavePendingRejoin(new PendingRejoin { PlaceId = placeId, ServerId = serverId, UserId = userId, At = DateTime.Now });
 
+            CloseClient(processId);
+
+            Process.Start(Paths.Process, link is null ? "-player" : $"-player \"{link}\"");
+        }
+
+        /// <summary>Closes a Roblox window and waits until it's really gone.</summary>
+        public static void CloseClient(int processId)
+        {
             try
             {
                 using var process = Process.GetProcessById(processId);
@@ -63,8 +71,6 @@ namespace Bloxstrap.Accounts
             {
                 // already gone
             }
-
-            Process.Start(Paths.Process, link is null ? "-player" : $"-player \"{link}\"");
         }
 
         public class PendingRejoin

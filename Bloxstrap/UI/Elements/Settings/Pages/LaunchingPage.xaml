@@ -91,10 +91,41 @@
         </StackPanel>
         <TextBlock Style="{StaticResource Note}" Text="{Binding FavouriteStatus, Mode=OneWay}" />
 
+        <!-- private servers -->
+        <DockPanel Margin="0,18,0,0">
+            <ui:Button DockPanel.Dock="Right" Icon="ArrowClockwise24" Appearance="Transparent" ToolTip="Refresh private servers" AutomationProperties.Name="Refresh private servers" Command="{Binding RefreshPrivateServersCommand}" />
+            <TextBlock Text="Private servers" FontSize="22" FontFamily="{DynamicResource PsyMarkerFont}" VerticalAlignment="Center" />
+        </DockPanel>
+        <TextBlock Style="{StaticResource Lead}" Text="Every private server your saved accounts own or were let into. Pick who joins and press Join." />
+
+        <ui:TextBox Margin="0,10,0,0" Width="320" HorizontalAlignment="Left" PlaceholderText="Search by server, game or owner"
+                    Text="{Binding PrivateServerSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" Visibility="{Binding PrivateServerSearchVisibility, Mode=OneWay}" />
+
+        <ItemsControl ItemsSource="{Binding PrivateServers}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource RowBorder}">
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right" Margin="8,0,0,0" Icon="Play24" Content="Join" Appearance="Success" IsEnabled="{Binding CanJoin, Mode=OneTime}"
+                                       Command="{Binding DataContext.JoinPrivateServerCommand, ElementName=LaunchingPageView}" CommandParameter="{Binding}" />
+                            <ComboBox DockPanel.Dock="Right" Width="170" Margin="10,0,0,0" VerticalAlignment="Center" ItemsSource="{Binding Accounts, Mode=OneTime}"
+                                      DisplayMemberPath="Label" SelectedValuePath="UserId" SelectedValue="{Binding UserId, Mode=TwoWay}" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name, Mode=OneTime}" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Detail, Mode=OneTime}" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <ui:Button Margin="0,8,0,0" Content="{Binding ShowAllText, Mode=OneWay}" Command="{Binding ShowAllPrivateServersCommand}" Visibility="{Binding ShowAllVisibility, Mode=OneWay}" />
+        <TextBlock Style="{StaticResource Note}" Text="{Binding PrivateServerStatus, Mode=OneWay}" />
+
         <!-- afk setup -->
         <TextBlock Text="AFK setup" Style="{StaticResource Section}" />
         <TextBlock Style="{StaticResource Lead}"
-                   Text="Every favourite ticked &quot;Part of my AFK setup&quot; above, opened in one go: each as its own account, about 12 seconds apart, then the windows get tiled on your screen." />
+                   Text="Every favourite ticked &quot;Part of my AFK setup&quot; above, opened in one go: each as its own account, all at the same time, then the windows get tiled on your screen. Games with their own game profile open after the others, one by one." />
         <WrapPanel Margin="0,10,0,0">
             <ui:Button Margin="0,0,8,6" Icon="Play24" Appearance="Success" Content="Open my AFK setup" Command="{Binding OpenAfkSetupCommand}" />
             <ui:Button Margin="0,0,8,6" Icon="Desktop24" Content="Desktop shortcut for it" Command="{Binding AfkSetupShortcutCommand}" />
@@ -215,6 +246,7 @@
             <CheckBox Margin="0,0,18,6" Content="Scheduled open/close" IsChecked="{Binding OnSchedule, Mode=TwoWay}" />
             <CheckBox Margin="0,0,18,6" Content="Smart macro rejoined or stopped" IsChecked="{Binding OnSmartMacro, Mode=TwoWay}" />
             <CheckBox Margin="0,0,18,6" Content="Friend started playing" IsChecked="{Binding OnFriendJoin, Mode=TwoWay}" />
+            <CheckBox Margin="0,0,18,6" Content="A game got an update" IsChecked="{Binding OnGameUpdate, Mode=TwoWay}" />
         </WrapPanel>
         <TextBlock Style="{StaticResource Note}" Text="Smart macros can also send their own message with the &quot;Send phone alert&quot; action." />
 

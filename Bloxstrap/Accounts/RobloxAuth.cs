@@ -209,6 +209,79 @@ namespace Bloxstrap.Accounts
             return placeId == 0 || linkCode.Length == 0 ? null : (placeId, linkCode);
         }
 
+        public record PrivateServer(long Id, string Name, long PlaceId, string Game, string Owner, bool Active);
+
+        /// <summary>
+        /// Private servers this account owns or was let into, from the same list roblox.com shows. Null if it couldn't be read.
+        /// </summary>
+        public static async Task<List<PrivateServer>?> GetPrivateServersAsync(string session)
+        {
+            var result = new List<PrivateServer>();
+            bool answered = false;
+
+            foreach (string tab in new[] { "MyPrivateServers", "OtherPrivateServers" })
+            {
+                string cursor = "";
+
+                for (int page = 0; page < 5; page++)
+                {
+                    using var doc = await GetJsonAsync($"https://games.roblox.com/v1/private-servers/my-private-servers?privateServersTab={tab}&itemsPerPage=100&cursor={Uri.EscapeDataString(cursor)}", session);
+
+                    if (doc is null || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                        break;
+
+                    answered = true;
+
+                    foreach (var server in data.EnumerateArray())
+                    {
+                        long id = Number(server, "privateServerId");
+
+                        if (id != 0 && result.All(s => s.Id != id))
+                            result.Add(new PrivateServer(id, Text(server, "name"), Number(server, "placeId"), Text(server, "universeName"), Text(server, "ownerName"),
+                                !server.TryGetProperty("active", out var active) || active.ValueKind != JsonValueKind.False));
+                    }
+
+                    cursor = Text(doc.RootElement, "nextPageCursor");
+
+                    if (cursor == "")
+                        break;
+                }
+            }
+
+            return answered ? result : null;
+        }
+
+        /// <summary>The code that lets this account into a private server (what the website's Join button uses).</summary>
+        public static async Task<string?> GetPrivateServerCodeAsync(string session, long placeId, long privateServerId)
+        {
+            string cursor = "";
+
+            for (int page = 0; page < 5; page++)
+            {
+                using var doc = await GetJsonAsync($"https://games.roblox.com/v1/games/{placeId}/private-servers?limit=100&cursor={Uri.EscapeDataString(cursor)}", session);
+
+                if (doc is null || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array)
+                    return null;
+
+                foreach (var server in data.EnumerateArray())
+                    if (Number(server, "vipServerId") == privateServerId && Text(server, "accessCode") is { Length: > 0 } code)
+                        return code;
+
+                cursor = Text(doc.RootElement, "nextPageCursor");
+
+                if (cursor == "")
+                    break;
+            }
+
+            return null;
+        }
+
+        private static long Number(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt64() : 0;
+
+        private static string Text(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+
         /// <summary>The roblox-player: link for joining whatever server a friend is in (the website's "Join" button).</summary>
         public static string BuildFollowLink(string ticket, long friendUserId)
         {

@@ -31,8 +31,12 @@ namespace Bloxstrap.UI.ViewModels.Settings
             foreach (var account in AccountStore.Load())
                 FriendAccounts.Add(new(account.UserId, account.Label));
 
+            foreach (var game in Gameplay.GameUpdates.Games)
+                WatchedGames.Add(new WatchedGameRow(game));
+
             LoadPlaytime();
             _ = LoadHiddenGameNames();
+            _ = LoadWatchedTimes();
         }
 
         #region Staying in game
@@ -367,6 +371,138 @@ namespace Bloxstrap.UI.ViewModels.Settings
         public string FriendAlertsNote => HasSavedAccounts
             ? "Checks once a minute while Roblox is open."
             : "Needs a saved account. Add one in the Instances window first.";
+        #endregion
+
+        #region Game updates
+        public class WatchedGameRow : NotifyPropertyChangedViewModel
+        {
+            public WatchedGame Game { get; }
+
+            public string Name => Game.Name;
+
+            public string Updated { get; private set; } = "";
+
+            public WatchedGameRow(WatchedGame game) => Game = game;
+
+            public void SetUpdated(string text)
+            {
+                Updated = text;
+                OnPropertyChanged(nameof(Updated));
+            }
+        }
+
+        public ObservableCollection<WatchedGameRow> WatchedGames { get; } = new();
+
+        public bool GameUpdateAlerts
+        {
+            get => Gameplay.GameUpdates.Enabled;
+            set
+            {
+                Gameplay.GameUpdates.Enabled = value;
+                OnPropertyChanged(nameof(GameUpdateAlerts));
+            }
+        }
+
+        public string NewWatchedGame { get; set; } = "";
+
+        public string WatchStatus { get; private set; } = "";
+
+        public ICommand WatchGameCommand => new AsyncRelayCommand(async () =>
+        {
+            if ((Launching.ParseGameLink(NewWatchedGame)?.PlaceId ?? GameProfiles.GetPlaceId(NewWatchedGame)) is not long placeId)
+            {
+                SetWatchStatus("Paste a place ID or a roblox.com/games/... link.");
+                return;
+            }
+
+            SetWatchStatus("Looking up the game...");
+
+            if (await GameProfiles.GetUniverseIdAsync(placeId) is not long universeId)
+            {
+                SetWatchStatus("Couldn't find that game.");
+                return;
+            }
+
+            await WatchAsync(new[] { (universeId, placeId) });
+            NewWatchedGame = "";
+            OnPropertyChanged(nameof(NewWatchedGame));
+        });
+
+        public ICommand WatchMostPlayedCommand => new AsyncRelayCommand(async () =>
+        {
+            string since = DateTime.Today.AddDays(-30).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+            // most time in the last 30 days
+            var games = PlaytimeTracker.Load()
+                .Select(pair => (Universe: long.TryParse(pair.Key, out long id) ? id : 0, pair.Value.PlaceId, Seconds: pair.Value.Days.Where(day => String.CompareOrdinal(day.Key, since) >= 0).Sum(day => day.Value)))
+                .Where(game => game.Universe != 0 && game.PlaceId != 0 && game.Seconds > 0)
+                .OrderByDescending(game => game.Seconds)
+                .Take(5)
+                .Select(game => (game.Universe, game.PlaceId))
+                .ToList();
+
+            if (games.Count == 0)
+                SetWatchStatus("PSYstrap hasn't seen you play anything in the last 30 days.");
+            else
+                await WatchAsync(games);
+        });
+
+        public ICommand UnwatchGameCommand => new RelayCommand<WatchedGameRow>(row =>
+        {
+            if (row is null)
+                return;
+
+            WatchedGames.Remove(row);
+            Gameplay.GameUpdates.Games.Remove(row.Game);
+        });
+
+        private async Task WatchAsync(IReadOnlyList<(long UniverseId, long PlaceId)> games)
+        {
+            var list = Gameplay.GameUpdates.Games;
+            var added = games.Where(game => list.All(g => g.UniverseId != game.UniverseId)).Take(GameUpdates.MaxGames - list.Count).ToList();
+
+            if (added.Count == 0)
+            {
+                SetWatchStatus(list.Count >= GameUpdates.MaxGames ? $"That's the most it can watch ({GameUpdates.MaxGames})." : "Already on the list.");
+                return;
+            }
+
+            var infos = await GameUpdates.GetInfoAsync(added.Select(game => game.UniverseId));
+
+            if (infos.Count == 0)
+            {
+                SetWatchStatus("Roblox didn't answer. Try again in a bit.");
+                return;
+            }
+
+            foreach (var (universeId, placeId) in added)
+            {
+                if (infos.FirstOrDefault(i => i.UniverseId == universeId) is not GameUpdates.GameInfo info)
+                    continue;
+
+                var game = new WatchedGame { UniverseId = universeId, PlaceId = placeId, Name = info.Name };
+                list.Add(game);
+
+                var row = new WatchedGameRow(game);
+                row.SetUpdated(GameUpdates.Ago(info.Updated));
+                WatchedGames.Add(row);
+            }
+
+            GameUpdateAlerts = true;
+            SetWatchStatus("Added. Hit Save and it starts watching.");
+        }
+
+        private async Task LoadWatchedTimes()
+        {
+            foreach (var info in await GameUpdates.GetInfoAsync(Gameplay.GameUpdates.Games.Select(g => g.UniverseId)))
+                WatchedGames.FirstOrDefault(row => row.Game.UniverseId == info.UniverseId)?.SetUpdated(GameUpdates.Ago(info.Updated));
+        }
+
+        private void SetWatchStatus(string text)
+        {
+            WatchStatus = text;
+            OnPropertyChanged(nameof(WatchStatus));
+        }
         #endregion
 
         #region Discord

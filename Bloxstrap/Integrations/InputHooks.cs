@@ -13,9 +13,7 @@ namespace Bloxstrap.Integrations
         private const int WH_KEYBOARD_LL = 13;
         private const int WH_MOUSE_LL = 14;
         private const int WM_KEYDOWN = 0x0100;
-        private const int WM_KEYUP = 0x0101;
         private const int WM_SYSKEYDOWN = 0x0104;
-        private const int WM_SYSKEYUP = 0x0105;
         private const int WM_LBUTTONDOWN = 0x0201;
         private const int WM_RBUTTONDOWN = 0x0204;
 
@@ -30,6 +28,9 @@ namespace Bloxstrap.Integrations
 
         /// <summary>Fired once per physical key press (auto-repeat and injected input ignored), with the virtual-key code.</summary>
         public event Action<int>? KeyPressed;
+
+        /// <summary>The other half of <see cref="KeyPressed"/>: fired when that key is let go.</summary>
+        public event Action<int>? KeyReleased;
 
         /// <summary>Every keyboard and mouse event, for the macro recorder. Positions are screen pixels.</summary>
         public event Action<RawInputEvent>? RawInput;
@@ -46,6 +47,17 @@ namespace Bloxstrap.Integrations
         /// gets it, and the other events here don't fire for it.
         /// </summary>
         public Func<RawInputEvent, bool>? Intercept { get; set; }
+
+        /// <summary>
+        /// Keys that are only for us: asked once when a key goes down, and if true nothing else gets that press, its repeats
+        /// or its release. The events here still fire.
+        /// </summary>
+        public Func<int, bool>? KeepKey { get; set; }
+
+        private readonly HashSet<int> _keptKeys = new();
+
+        /// <summary>Whether a key is held. Kept keys never reach Windows' own key state, so that can't be asked.</summary>
+        public bool IsKeyDown(int virtualKey) => _keysDown.Contains(virtualKey);
 
         /// <summary>dwExtraInfo PSYstrap puts on remapped input, so it counts as the user's own (recorder, anti-AFK).</summary>
         public static readonly IntPtr RemapMarker = new(0x5059_5352); // "PYSR"
@@ -99,17 +111,33 @@ namespace Bloxstrap.Integrations
                 if ((flags & 0x10) == 0 && SafeIntercept(keyEvent))
                     return (IntPtr)1;
 
+                bool keep;
+
                 if (down)
                 {
-                    if (_keysDown.Add(vkCode) && !injected)
+                    bool first = _keysDown.Add(vkCode);
+
+                    // decided before the event: what it opens takes the focus, which would change the answer
+                    if (first && !injected && KeepKey?.Invoke(vkCode) == true)
+                        _keptKeys.Add(vkCode);
+
+                    keep = _keptKeys.Contains(vkCode);
+
+                    if (first && !injected)
                         KeyPressed?.Invoke(vkCode);
                 }
-                else if (message is WM_KEYUP or WM_SYSKEYUP)
+                else
                 {
-                    _keysDown.Remove(vkCode);
+                    keep = _keptKeys.Remove(vkCode);
+
+                    if (_keysDown.Remove(vkCode) && !injected)
+                        KeyReleased?.Invoke(vkCode);
                 }
 
                 RawInput?.Invoke(keyEvent);
+
+                if (keep)
+                    return (IntPtr)1;
             }
 
             return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);

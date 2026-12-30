@@ -14,6 +14,7 @@ namespace Bloxstrap
     {
         private const string LOG_IDENT = "Launching";
         private const string TaskFolder = "PSYstrap";
+        private const string GameUpdatesTask = TaskFolder + "\\Game updates";
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         private static LaunchingSettings Settings => App.Settings.Prop.Launching;
@@ -97,39 +98,12 @@ namespace Bloxstrap
         /// <summary>Opens Roblox in this game/private server, as the favourite's saved account if it has one.</summary>
         public static async Task<bool> LaunchAsync(FavouriteGame favourite, int stopAfterMinutes = 0, bool scheduled = false)
         {
-            string? link = null;
-
-            if (favourite.AccountUserId != 0)
-            {
-                var account = AccountStore.Load().FirstOrDefault(a => a.UserId == favourite.AccountUserId);
-
-                if (account is not null && AccountStore.GetSession(account) is string session && await RobloxAuth.GetLaunchTicketAsync(session) is string ticket)
-                    link = RobloxAuth.BuildLaunchLink(ticket, favourite.PlaceId, linkCode: favourite.PrivateServerLinkCode);
-                else
-                    App.Logger.WriteLine(LOG_IDENT, "Couldn't get a launch ticket for the saved account, opening normally");
-            }
-
-            link ??= favourite.PrivateServerLinkCode.Length > 0
-                ? $"roblox://experiences/start?placeId={favourite.PlaceId}&linkCode={favourite.PrivateServerLinkCode}"
-                : $"roblox://experiences/start?placeId={favourite.PlaceId}";
+            string link = await BuildLinkAsync(favourite);
 
             App.Logger.WriteLine(LOG_IDENT, $"Opening '{favourite.Name}' (place {favourite.PlaceId}, stop after {stopAfterMinutes} min)");
 
-            // log files are named by the second they start in; a launch in this process's first second would get the
-            // same name, think it's a duplicate launch and quit
-            var age = DateTime.Now - Process.GetCurrentProcess().StartTime;
-            if (age < TimeSpan.FromSeconds(1.5))
-                await Task.Delay(TimeSpan.FromSeconds(1.5) - age);
-
-            try
-            {
-                Process.Start(Paths.Process, $"-player \"{link}\"");
-            }
-            catch (Exception ex)
-            {
-                App.Logger.WriteException(LOG_IDENT, ex);
+            if (!await StartClientsAsync(new[] { link }))
                 return false;
-            }
 
             if (stopAfterMinutes > 0)
                 AddStopTimer(favourite, DateTime.Now.AddMinutes(stopAfterMinutes));
@@ -144,6 +118,92 @@ namespace Bloxstrap
             return true;
         }
 
+        /// <summary>The launch link for a favourite: signed in as its saved account if it has one.</summary>
+        private static async Task<string> BuildLinkAsync(FavouriteGame favourite)
+        {
+            string? link = null;
+
+            if (favourite.AccountUserId != 0)
+            {
+                var account = AccountStore.Load().FirstOrDefault(a => a.UserId == favourite.AccountUserId);
+
+                if (account is not null && AccountStore.GetSession(account) is string session && await RobloxAuth.GetLaunchTicketAsync(session) is string ticket)
+                    link = RobloxAuth.BuildLaunchLink(ticket, favourite.PlaceId, linkCode: favourite.PrivateServerLinkCode);
+                else
+                    App.Logger.WriteLine(LOG_IDENT, "Couldn't get a launch ticket for the saved account, opening normally");
+            }
+
+            return link ?? (favourite.PrivateServerLinkCode.Length > 0
+                ? $"roblox://experiences/start?placeId={favourite.PlaceId}&linkCode={favourite.PrivateServerLinkCode}"
+                : $"roblox://experiences/start?placeId={favourite.PlaceId}");
+        }
+
+        // Windows allows about 32,000 characters on a command line; a link with a sign-in ticket is around 1,000
+        private const int MaxGroupLength = 24000;
+
+        /// <summary>
+        /// Opens one Roblox window per link, all at the same moment: one PSYstrap launch does the version check and mods
+        /// once, then starts every client.
+        /// </summary>
+        public static async Task<bool> StartClientsAsync(IReadOnlyList<string> links)
+        {
+            if (links.Count == 0)
+                return false;
+
+            // log files are named by the second they start in; a launch in this process's first second would get the
+            // same name, think it's a duplicate launch and quit
+            var age = DateTime.Now - Process.GetCurrentProcess().StartTime;
+            if (age < TimeSpan.FromSeconds(1.5))
+                await Task.Delay(TimeSpan.FromSeconds(1.5) - age);
+
+            try
+            {
+                int next = 0;
+
+                while (next < links.Count)
+                {
+                    // same log file name problem as above
+                    if (next > 0)
+                        await Task.Delay(TimeSpan.FromSeconds(1.5));
+
+                    string first = links[next++];
+                    var rest = new List<string>();
+                    string packed = "";
+
+                    while (next < links.Count)
+                    {
+                        string attempt = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(rest.Append(links[next]))));
+
+                        if (attempt.Length + first.Length > MaxGroupLength)
+                            break; // too many for one command line, the rest goes in another launch
+
+                        packed = attempt;
+                        rest.Add(links[next++]);
+                    }
+
+                    Process.Start(Paths.Process, $"-player \"{first}\"" + (rest.Count > 0 ? $" -group \"{packed}\"" : ""));
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException(LOG_IDENT, ex);
+                return false;
+            }
+        }
+
+        /// <summary>More than one window needs multi-instance, so this turns it on if it's off.</summary>
+        public static void EnsureMultiInstance()
+        {
+            if (App.Settings.Prop.MultiInstance)
+                return;
+
+            App.Settings.Load(false);
+            App.Settings.Prop.MultiInstance = true;
+            App.Settings.Save();
+        }
+
         /// <summary>"-startup": open the AFK setup once Windows has settled.</summary>
         public static async Task OpenStartupFavouritesAsync()
         {
@@ -154,7 +214,8 @@ namespace Bloxstrap
         }
 
         /// <summary>
-        /// "-afksetup": opens every favourite ticked "part of my AFK setup", a few seconds apart, then tiles the windows.
+        /// "-afksetup": opens every favourite ticked "part of my AFK setup" at once, then tiles the windows. Games with
+        /// their own profile (FPS cap, potato, mods) go one by one after that, since Roblox reads those as it starts.
         /// </summary>
         public static async Task OpenAfkSetupAsync()
         {
@@ -168,12 +229,25 @@ namespace Bloxstrap
 
             App.Logger.WriteLine(LOG_IDENT, $"Opening the AFK setup ({favourites.Count} games)");
 
-            for (int i = 0; i < favourites.Count; i++)
+            if (favourites.Count > 1)
+                EnsureMultiInstance();
+
+            var together = App.Settings.Prop.MultiInstanceOptions.LaunchAllAtOnce
+                ? favourites.Where(f => !App.Settings.Prop.Gameplay.GameProfiles.ContainsKey(f.PlaceId)).ToList()
+                : new List<FavouriteGame>();
+
+            if (together.Count > 0)
+                await StartClientsAsync(await Task.WhenAll(together.Select(BuildLinkAsync)));
+
+            bool waitFirst = together.Count > 0;
+
+            foreach (var favourite in favourites.Except(together))
             {
-                if (i > 0)
+                if (waitFirst)
                     await Task.Delay(TimeSpan.FromSeconds(12));
 
-                await LaunchAsync(favourites[i]);
+                await LaunchAsync(favourite);
+                waitFirst = true;
             }
 
             // wait for the last window to show up, then lay them all out
@@ -322,7 +396,7 @@ namespace Bloxstrap
                     .Where(s => s.Enabled && Find(s.FavouriteId) is not null && TimeSpan.TryParse(s.Time, out _))
                     .ToDictionary(s => $"{TaskFolder}\\{s.Id}");
 
-                foreach (string existing in ListTasks().Where(name => !wanted.ContainsKey(name)))
+                foreach (string existing in ListTasks().Where(name => !wanted.ContainsKey(name) && !(name == GameUpdatesTask && Integrations.GameUpdates.Wanted)))
                     RunSchtasks("/Delete", "/TN", existing, "/F");
 
                 foreach (var (name, entry) in wanted)
@@ -333,11 +407,65 @@ namespace Bloxstrap
 
                     RunSchtasks("/Create", "/F", "/SC", "DAILY", "/ST", time, "/TN", name, "/TR", command);
                 }
+
+                if (Integrations.GameUpdates.Wanted)
+                    CreateGameUpdatesTask();
             }
             catch (Exception ex)
             {
                 App.Logger.WriteException(LOG_IDENT, ex);
             }
+        }
+
+        /// <summary>
+        /// Checks for game updates every 15 minutes while you're signed in. Written as XML because tasks made with plain
+        /// schtasks options don't run on battery.
+        /// </summary>
+        private static void CreateGameUpdatesTask()
+        {
+            string xml = $@"<?xml version=""1.0"" encoding=""UTF-16""?>
+<Task version=""1.2"" xmlns=""http://schemas.microsoft.com/windows/2004/02/mit/task"">
+  <RegistrationInfo><Description>Tells you when a game on your PSYstrap list gets an update.</Description></RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <Repetition><Interval>PT15M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <StartBoundary>{DateTime.Now.AddMinutes(1):yyyy-MM-ddTHH:mm:ss}</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>true</RunOnlyIfNetworkAvailable>
+    <ExecutionTimeLimit>PT5M</ExecutionTimeLimit>
+  </Settings>
+  <Actions><Exec><Command>{System.Security.SecurityElement.Escape(Paths.Application)}</Command><Arguments>-gameupdates</Arguments></Exec></Actions>
+</Task>";
+
+            Directory.CreateDirectory(Paths.Temp);
+            string file = Path.Combine(Paths.Temp, "GameUpdatesTask.xml");
+
+            try
+            {
+                File.WriteAllText(file, xml, Encoding.Unicode);
+                RunSchtasks("/Create", "/F", "/TN", GameUpdatesTask, "/XML", file);
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        }
+
+        /// <summary>Takes PSYstrap's tasks and its "start with Windows" entry out again, for the uninstaller.</summary>
+        public static void RemoveFromWindows()
+        {
+            using (var run = Registry.CurrentUser.CreateSubKey(RunKey))
+                run.DeleteValue(App.ProjectName, false);
+
+            foreach (string task in ListTasks())
+                RunSchtasks("/Delete", "/TN", task, "/F");
         }
 
         private static List<string> ListTasks()

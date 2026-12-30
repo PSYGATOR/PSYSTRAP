@@ -1,5 +1,13 @@
 namespace Bloxstrap.UI.ViewModels.Overlay
 {
+    /// <summary>One of the shaders in the menu.</summary>
+    public record ShaderChoice(ShaderLook Look, string Detail)
+    {
+        public string Name => Look == ShaderLook.None ? "Normal" : Look.ToEnumName();
+
+        public override string ToString() => Name; // what screen readers say
+    }
+
     /// <summary>
     /// PSYstrap overlay options, shared by the Settings window page and the in-game menu.
     /// The Settings window saves through its own Save button; the in-game menu saves straight away.
@@ -80,12 +88,59 @@ namespace Bloxstrap.UI.ViewModels.Overlay
             set { Overlay.Corner = value; Commit(nameof(Corner)); }
         }
 
+        public IReadOnlyList<ShaderChoice> Shaders { get; } = new ShaderChoice[]
+        {
+            new(ShaderLook.None, "No shader, just Roblox."),
+            new(ShaderLook.HandDrawn, "The PSYstrap look: wobbly marker lines and scribbled shadows."),
+            new(ShaderLook.Reflective, "Wet, shiny ground that mirrors whatever stands on it. It guesses where the ground is, so walls in the same colour can shine too."),
+            new(ShaderLook.Neon, "Everything goes dark and the edges glow. The heaviest one."),
+            new(ShaderLook.Cinema, "Richer colours, sharper, and bright things glow."),
+            new(ShaderLook.ComicBook, "Flat colours, thick ink and printed dots."),
+            new(ShaderLook.Dream, "Soft pastel glow."),
+            new(ShaderLook.Retro, "Big pixels on an old TV. The lightest one."),
+            new(ShaderLook.OldHandheld, "Four shades of green. You can't read small text with it.")
+        };
+
+        public ShaderChoice? PickedShader
+        {
+            get => Shaders.FirstOrDefault(choice => choice.Look == Shader) ?? Shaders[0];
+            set { if (value is not null) Shader = value.Look; }
+        }
+
+        public ShaderLook Shader
+        {
+            get => Overlay.Shader;
+            set
+            {
+                if (value == Overlay.Shader)
+                    return;
+
+                Overlay.Shader = value;
+                Commit(nameof(Shader));
+                OnPropertyChanged(nameof(ShaderText));
+                OnPropertyChanged(nameof(PickedShader));
+            }
+        }
+
+        public bool ShadersSupported { get; } = Integrations.Shaders.ShaderOverlay.Supported;
+
+        private const string NotSupported = "This needs Windows 10 version 2004 or newer.";
+
+        public string ShaderText => ShadersSupported ? PickedShader!.Detail : NotSupported;
+
         public IEnumerable<OverlayMenuKey> MenuKeys { get; } = Enum.GetValues<OverlayMenuKey>();
 
         public OverlayMenuKey MenuKey
         {
             get => Overlay.MenuKey;
             set { Overlay.MenuKey = value; Commit(nameof(MenuKey)); }
+        }
+
+        /// <summary>Tap the menu key for the menu, hold it for the wheel. Off: the key opens the menu right away.</summary>
+        public bool HoldForWheel
+        {
+            get => Overlay.HoldForWheel;
+            set { Overlay.HoldForWheel = value; Commit(nameof(HoldForWheel)); }
         }
 
         public bool PotatoMode
@@ -167,14 +222,9 @@ namespace Bloxstrap.UI.ViewModels.Overlay
                     _ => $"Roblox's current cap: {current} FPS."
                 };
 
-                return _saveImmediately
-                    ? started + " Roblox only reads the cap when it starts, so use the button below to apply a change now."
-                    : started;
+                return started;
             }
         }
-
-        /// <summary>Only the in-game menu can restart Roblox (the Settings window has no running game).</summary>
-        public System.Windows.Visibility ApplyNowVisibility => _saveImmediately ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
 
         /// <summary>Raised when the user asks to restart Roblox so the frame rate cap takes effect.</summary>
         public event EventHandler? ApplyNowRequested;
@@ -262,6 +312,36 @@ namespace Bloxstrap.UI.ViewModels.Overlay
             set { _serverHopStatus = value; OnPropertyChanged(nameof(ServerHopStatus)); }
         }
 
+        /// <summary>Raised by "Rejoin this server".</summary>
+        public event EventHandler? RejoinRequested;
+
+        public System.Windows.Input.ICommand RejoinCommand => new CommunityToolkit.Mvvm.Input.RelayCommand(() => RejoinRequested?.Invoke(this, EventArgs.Empty));
+
+        /// <summary>Raised when the user wants the Instances window.</summary>
+        public event EventHandler? InstancesRequested;
+
+        public System.Windows.Input.ICommand InstancesCommand => new CommunityToolkit.Mvvm.Input.RelayCommand(() => InstancesRequested?.Invoke(this, EventArgs.Empty));
+
+        /// <summary>Raised when the user wants all their alts in this server.</summary>
+        public event EventHandler? BringAltsRequested;
+
+        public System.Windows.Input.ICommand BringAltsCommand => new CommunityToolkit.Mvvm.Input.RelayCommand(() => BringAltsRequested?.Invoke(this, EventArgs.Empty));
+
+        private string _bringAltsStatus = "";
+
+        public string BringAltsStatus
+        {
+            get => _bringAltsStatus;
+            set { _bringAltsStatus = value; OnPropertyChanged(nameof(BringAltsStatus)); OnPropertyChanged(nameof(BringAltsStatusVisibility)); }
+        }
+
+        public System.Windows.Visibility BringAltsStatusVisibility => Shown(_bringAltsStatus != "");
+
+        /// <summary>Raised by "Why am I lagging?".</summary>
+        public event EventHandler? LagCheckRequested;
+
+        public System.Windows.Input.ICommand LagCheckCommand => new CommunityToolkit.Mvvm.Input.RelayCommand(() => LagCheckRequested?.Invoke(this, EventArgs.Empty));
+
         /// <summary>Raised when the user toggles hiding the current game from Discord.</summary>
         public event EventHandler? DiscordHideRequested;
 
@@ -274,6 +354,92 @@ namespace Bloxstrap.UI.ViewModels.Overlay
             get => _discordHideText;
             set { _discordHideText = value; OnPropertyChanged(nameof(DiscordHideText)); }
         }
+
+        #region What the menu shows about the game
+        private string _gameName = "", _gameDetail = "", _altsText = "";
+        private string? _gameIcon;
+
+        public string GameName { get => _gameName; set { _gameName = value; OnPropertyChanged(nameof(GameName)); } }
+
+        public string GameDetail { get => _gameDetail; set { _gameDetail = value; OnPropertyChanged(nameof(GameDetail)); } }
+
+        public string? GameIcon { get => _gameIcon; set { _gameIcon = value; OnPropertyChanged(nameof(GameIcon)); } }
+
+        /// <summary>Which accounts "Bring my alts" brings.</summary>
+        public string AltsText { get => _altsText; set { _altsText = value; OnPropertyChanged(nameof(AltsText)); } }
+
+        /// <summary>A saved account in the menu; switching it on means it comes along with "Bring my alts".</summary>
+        public class AltChoice
+        {
+            private readonly Accounts.SavedAccount _account;
+            private readonly Action _changed;
+
+            public AltChoice(Accounts.SavedAccount account, Action changed)
+            {
+                _account = account;
+                _changed = changed;
+            }
+
+            public string Name => _account.Username;
+
+            public bool Comes
+            {
+                get => _account.BringAlong;
+                set
+                {
+                    _account.BringAlong = value;
+                    Accounts.AccountStore.SetBringAlong(_account.UserId, value);
+                    _changed();
+                }
+            }
+        }
+
+        public IReadOnlyList<AltChoice> Alts { get; private set; } = Array.Empty<AltChoice>();
+
+        public System.Windows.Visibility AltsVisibility => Shown(Alts.Count > 0);
+
+        /// <summary>Reads the saved accounts again, leaving out the one that's playing in this window.</summary>
+        public void RefreshAlts(long playing)
+        {
+            var accounts = Accounts.AccountStore.Load().Where(account => account.UserId != playing).ToList();
+
+            void Describe()
+            {
+                var coming = accounts.Where(account => account.BringAlong).Select(account => account.Username).ToList();
+
+                AltsText = coming.Count switch
+                {
+                    0 when accounts.Count == 0 => "None saved yet, add them in the Instances window",
+                    0 => "Nobody picked, choose who comes below",
+                    1 => coming[0],
+                    2 => $"{coming[0]} and {coming[1]}",
+                    _ => $"{coming[0]}, {coming[1]} and {coming.Count - 2} more"
+                };
+            }
+
+            Alts = accounts.Select(account => new AltChoice(account, Describe)).ToList();
+            Describe();
+            OnPropertyChanged(nameof(Alts));
+            OnPropertyChanged(nameof(AltsVisibility));
+        }
+        #endregion
+
+        /// <summary>
+        /// Raised with true right before one of our own dialogs opens and false once it's closed. The in-game menu covers
+        /// all of Roblox and stays on top, so it has to step aside or the dialog would be stuck behind it.
+        /// </summary>
+        public event EventHandler<bool>? DialogOpen;
+
+        private T WithDialog<T>(Func<T> show)
+        {
+            DialogOpen?.Invoke(this, true);
+
+            try { return show(); }
+            finally { DialogOpen?.Invoke(this, false); }
+        }
+
+        /// <summary>Raised when something opens in another program (the macros folder).</summary>
+        public event EventHandler? LeftMenu;
 
         #region Macros
         public System.Collections.ObjectModel.ObservableCollection<string> MacroNames { get; } = new(Integrations.Macros.MacroStore.ListNames());
@@ -323,8 +489,8 @@ namespace Bloxstrap.UI.ViewModels.Overlay
             if (String.IsNullOrEmpty(SelectedMacro))
                 return;
 
-            var answer = Frontend.ShowMessageBox($"Delete \"{SelectedMacro}\"? This can't be undone.",
-                System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxButton.YesNo);
+            var answer = WithDialog(() => Frontend.ShowMessageBox($"Delete \"{SelectedMacro}\"? This can't be undone.",
+                System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxButton.YesNo));
 
             if (answer != System.Windows.MessageBoxResult.Yes)
                 return;
@@ -337,6 +503,7 @@ namespace Bloxstrap.UI.ViewModels.Overlay
         public System.Windows.Input.ICommand OpenMacroFolderCommand => new CommunityToolkit.Mvvm.Input.RelayCommand(() =>
         {
             Directory.CreateDirectory(Integrations.Macros.MacroStore.Directory);
+            LeftMenu?.Invoke(this, EventArgs.Empty);
             Process.Start("explorer.exe", Integrations.Macros.MacroStore.Directory);
         });
 
@@ -374,8 +541,8 @@ namespace Bloxstrap.UI.ViewModels.Overlay
             if (String.IsNullOrEmpty(SelectedSmartMacro))
                 return;
 
-            var answer = Frontend.ShowMessageBox($"Delete the smart macro \"{SelectedSmartMacro}\"? This can't be undone.",
-                System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxButton.YesNo);
+            var answer = WithDialog(() => Frontend.ShowMessageBox($"Delete the smart macro \"{SelectedSmartMacro}\"? This can't be undone.",
+                System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxButton.YesNo));
 
             if (answer != System.Windows.MessageBoxResult.Yes)
                 return;
@@ -389,7 +556,7 @@ namespace Bloxstrap.UI.ViewModels.Overlay
         {
             var editor = new Elements.Macros.SmartMacroEditorWindow(name);
 
-            if (editor.ShowDialog() == true && editor.SavedName is not null)
+            if (WithDialog(() => editor.ShowDialog()) == true && editor.SavedName is not null)
             {
                 RefreshSmartMacros();
                 SelectedSmartMacro = editor.SavedName;

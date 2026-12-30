@@ -381,7 +381,11 @@ namespace Bloxstrap
                     File.Copy(Paths.Process, Paths.Application);
                 }
 
-                Logger.Initialize(LaunchSettings.UninstallFlag.Active);
+                // PSYstrap: the update check runs every 15 minutes; a log file each time would push out the useful ones
+                if (LaunchSettings.GameUpdatesFlag.Active)
+                    Logger.NoWriteMode = true;
+                else
+                    Logger.Initialize(LaunchSettings.UninstallFlag.Active, allowSameSecond: LaunchSettings.RobloxLaunchMode == LaunchMode.None);
 
                 if (!Logger.Initialized && !Logger.NoWriteMode)
                 {
@@ -400,7 +404,7 @@ namespace Bloxstrap
                 }
 
                 // PSYstrap: people still on the old default loading window get the PSYstrap one, once
-                if (!State.Prop.PsyDialogIntroduced && !LaunchSettings.WatcherFlag.Active && !LaunchSettings.MultiInstanceHostFlag.Active)
+                if (!State.Prop.PsyDialogIntroduced && !LaunchSettings.WatcherFlag.Active && !LaunchSettings.MultiInstanceHostFlag.Active && !LaunchSettings.GameUpdatesFlag.Active)
                 {
                     State.Prop.PsyDialogIntroduced = true;
 

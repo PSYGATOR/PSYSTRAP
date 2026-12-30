@@ -33,6 +33,7 @@ namespace Bloxstrap.UI.ViewModels.Settings
 
             LoadRecent();
             LoadHistory();
+            _ = LoadPrivateServersAsync();
         }
 
         #region Favourites
@@ -122,6 +123,173 @@ namespace Bloxstrap.UI.ViewModels.Settings
         {
             get => Launch.StartWithWindows;
             set => Launch.StartWithWindows = value;
+        }
+        #endregion
+
+        #region Private servers
+        /// <summary>One private server, with the saved accounts that can join it.</summary>
+        public class PrivateServerRow
+        {
+            public RobloxAuth.PrivateServer Server { get; }
+
+            public string Name => Server.Name;
+
+            public string Detail => $"{Server.Game}, owned by {Server.Owner}" + (Server.Active ? "" : " (not active anymore)");
+
+            public bool CanJoin => Server.Active;
+
+            public List<AccountChoice> Accounts { get; } = new();
+
+            public long UserId { get; set; }
+
+            public PrivateServerRow(RobloxAuth.PrivateServer server) => Server = server;
+        }
+
+        private const int ShortList = 6;
+
+        private List<PrivateServerRow> _allPrivateServers = new();
+        private bool _showAllPrivateServers;
+        private string _privateServerSearch = "";
+
+        /// <summary>The ones on screen: a few to start with, more after "Show all" or a search.</summary>
+        public ObservableCollection<PrivateServerRow> PrivateServers { get; } = new();
+
+        public string PrivateServerSearch
+        {
+            get => _privateServerSearch;
+            set { _privateServerSearch = value ?? ""; ListPrivateServers(); }
+        }
+
+        public System.Windows.Visibility PrivateServerSearchVisibility => _allPrivateServers.Count > ShortList ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public System.Windows.Visibility ShowAllVisibility => PrivateServerSearchVisibility == System.Windows.Visibility.Visible && _privateServerSearch.Trim() == ""
+            ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
+
+        public string ShowAllText => _showAllPrivateServers ? "Show less" : $"Show all {_allPrivateServers.Count}";
+
+        public ICommand ShowAllPrivateServersCommand => new RelayCommand(() => { _showAllPrivateServers = !_showAllPrivateServers; ListPrivateServers(); });
+
+        private void ListPrivateServers()
+        {
+            string search = _privateServerSearch.Trim();
+
+            var rows = search != "" ? _allPrivateServers.Where(r => $"{r.Name} {r.Server.Game} {r.Server.Owner}".Contains(search, StringComparison.OrdinalIgnoreCase))
+                : _showAllPrivateServers ? _allPrivateServers : _allPrivateServers.Take(ShortList);
+
+            PrivateServers.Clear();
+
+            foreach (var row in rows.ToList())
+                PrivateServers.Add(row);
+
+            OnPropertyChanged(nameof(PrivateServerSearchVisibility));
+            OnPropertyChanged(nameof(ShowAllVisibility));
+            OnPropertyChanged(nameof(ShowAllText));
+        }
+
+        public string PrivateServerStatus { get; private set; } = "";
+
+        public ICommand RefreshPrivateServersCommand => new AsyncRelayCommand(LoadPrivateServersAsync);
+
+        public ICommand JoinPrivateServerCommand => new AsyncRelayCommand<PrivateServerRow>(async row =>
+        {
+            if (row is null || AccountStore.Load().FirstOrDefault(a => a.UserId == row.UserId) is not SavedAccount account)
+                return;
+
+            SetPrivateServerStatus($"Joining {row.Name} as {account.Username}...");
+
+            try
+            {
+                string? session = AccountStore.GetSession(account);
+                string? code = session is null ? null : await RobloxAuth.GetPrivateServerCodeAsync(session, row.Server.PlaceId, row.Server.Id);
+
+                if (code is null)
+                {
+                    SetPrivateServerStatus("Roblox wouldn't let that account in. The owner may have removed it or closed the server.");
+                    return;
+                }
+
+                if (await RobloxAuth.GetLaunchTicketAsync(session!) is not string ticket)
+                {
+                    SetPrivateServerStatus($"{account.Username} got signed out. Add the account again in the Instances window.");
+                    return;
+                }
+
+                if (MultiInstance.GetRobloxProcesses().Count > 0)
+                    Launching.EnsureMultiInstance();
+
+                await Launching.StartClientsAsync(new[] { RobloxAuth.BuildLaunchLink(ticket, row.Server.PlaceId, accessCode: code) });
+                SetPrivateServerStatus("");
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine("LaunchingViewModel::JoinPrivateServer", $"Failed: {ex.GetType().Name}");
+                SetPrivateServerStatus("That didn't work. Check your internet and try again.");
+            }
+        });
+
+        private bool _loadingPrivateServers;
+
+        private async Task LoadPrivateServersAsync()
+        {
+            if (_loadingPrivateServers)
+                return;
+
+            var accounts = AccountStore.Load();
+
+            if (accounts.Count == 0)
+            {
+                SetPrivateServerStatus("Save an account in the Instances window first, then its private servers show up here.");
+                return;
+            }
+
+            _loadingPrivateServers = true;
+            SetPrivateServerStatus("Loading...");
+
+            var lists = await Task.WhenAll(accounts.Select(async account =>
+            {
+                try
+                {
+                    return (account, servers: AccountStore.GetSession(account) is string session ? await RobloxAuth.GetPrivateServersAsync(session) : null);
+                }
+                catch (Exception ex)
+                {
+                    App.Logger.WriteLine("LaunchingViewModel::LoadPrivateServers", $"Account {account.UserId}: {ex.GetType().Name}");
+                    return (account, servers: null);
+                }
+            }));
+
+            var rows = new Dictionary<long, PrivateServerRow>();
+
+            foreach (var (account, servers) in lists)
+            {
+                foreach (var server in servers ?? new())
+                {
+                    if (!rows.TryGetValue(server.Id, out var row))
+                        rows[server.Id] = row = new PrivateServerRow(server) { UserId = account.UserId };
+
+                    row.Accounts.Add(new(account.UserId, account.Username));
+                }
+            }
+
+            // games you play the most first
+            var played = PlaytimeTracker.Load().Values.GroupBy(g => g.PlaceId).ToDictionary(g => g.Key, g => g.Sum(game => game.Days.Values.Sum()));
+
+            _allPrivateServers = rows.Values.OrderByDescending(r => r.Server.Active).ThenByDescending(r => played.GetValueOrDefault(r.Server.PlaceId))
+                .ThenBy(r => r.Server.Game).ThenBy(r => r.Name).ToList();
+            ListPrivateServers();
+
+            var failed = lists.Where(l => l.servers is null).Select(l => l.account.Username).ToList();
+            App.Logger.WriteLine("LaunchingViewModel::LoadPrivateServers", $"{rows.Count} servers from {accounts.Count} accounts, {failed.Count} couldn't be read");
+
+            SetPrivateServerStatus(failed.Count > 0 ? $"Couldn't read the list of {String.Join(", ", failed)}. The account may be signed out."
+                : rows.Count == 0 ? "None of your saved accounts can join a private server right now." : "");
+            _loadingPrivateServers = false;
+        }
+
+        private void SetPrivateServerStatus(string text)
+        {
+            PrivateServerStatus = text;
+            OnPropertyChanged(nameof(PrivateServerStatus));
         }
         #endregion
 
@@ -246,7 +414,7 @@ namespace Bloxstrap.UI.ViewModels.Settings
             // saved first, so the setup that opens is the one on screen
             App.Settings.Save();
             Process.Start(Paths.Process, "-afksetup");
-            SetupStatus = "Opening them, about 12 seconds apart. The windows get tiled once they're all open.";
+            SetupStatus = "Opening them. The windows get tiled once they're all open.";
         });
 
         public ICommand AfkSetupShortcutCommand => new RelayCommand(() =>
@@ -424,6 +592,7 @@ namespace Bloxstrap.UI.ViewModels.Settings
         public bool OnCrash { get => Hook.OnCrash; set => Hook.OnCrash = value; }
         public bool OnSmartMacro { get => Hook.OnSmartMacro; set => Hook.OnSmartMacro = value; }
         public bool OnFriendJoin { get => Hook.OnFriendJoin; set => Hook.OnFriendJoin = value; }
+        public bool OnGameUpdate { get => Hook.OnGameUpdate; set => Hook.OnGameUpdate = value; }
         public bool OnSchedule { get => Hook.OnSchedule; set => Hook.OnSchedule = value; }
         #endregion
     }

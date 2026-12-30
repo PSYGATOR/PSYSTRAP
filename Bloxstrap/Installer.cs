@@ -284,6 +284,8 @@ namespace Bloxstrap
 
             var cleanupSequence = new List<Action>
             {
+                Launching.RemoveFromWindows,
+
                 () =>
                 {
                     foreach (var file in Directory.GetFiles(Paths.Desktop).Where(x => x.EndsWith("lnk")))

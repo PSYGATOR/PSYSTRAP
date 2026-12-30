@@ -14,7 +14,8 @@ If Roblox was already open when you turned it on, close all your Roblox windows 
 
 - **Launch new instance** - opens another Roblox
 - **Arrange windows** - puts all the Roblox windows in a grid
-- each window has buttons to focus it, minimize it, trim its RAM or close it
+- each window has buttons to focus it, minimize it, trim its RAM or close it, and "Bring alts here" to send your other [saved accounts](Accounts.md#bring-my-alts) to its server
+- **Open accounts all at once** (on by default) - every account you launch starts at the same moment. Off = one by one, about 12 seconds apart, which is easier on slow PCs.
 - **Efficiency mode for windows you aren't using** (on by default) - same as the leaf icon in Task Manager. Windows you're not playing on get the lowest CPU priority and run in power saving mode, so they get out of the way of the one you're using. Whichever window you click on gets full speed back within a second.
 - **Lower priority of clients you aren't using** - a lighter version of the above, only used if efficiency mode is off
 - **Trim RAM of clients you aren't using** (off by default) - every minute it pushes the unused memory of background windows to the page file. Saves a lot of RAM but there can be a small freeze when you switch back to one.

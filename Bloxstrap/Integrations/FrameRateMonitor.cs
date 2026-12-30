@@ -14,10 +14,15 @@ namespace Bloxstrap.Integrations
     {
         // one session per Roblox client, so multi-instance clients each get their own counter
         private const string SessionPrefix = "PSYstrap-FrameRate-";
-        private string SessionName => SessionPrefix + _processId;
+        private string SessionName => _sessionPrefix + _processId;
+        private readonly string _sessionPrefix;
 
         private static readonly Guid DxgiProvider = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9"); // Microsoft-Windows-DXGI
+
+        // Present_Start, and IDXGISwapChain_Present_Start. Which one arrives depends on the PC: on some, Roblox's frames
+        // only show up as the second, and the counter sat at 0. Both start with the swapchain pointer.
         private const ushort PresentStartEventId = 42;
+        private const ushort SwapChainPresentStartEventId = 178;
 
         private const uint ERROR_SUCCESS = 0;
         private const uint ERROR_ACCESS_DENIED = 5;
@@ -47,8 +52,10 @@ namespace Bloxstrap.Integrations
         /// <summary>Total presents seen so far. Sample it periodically and divide the difference by elapsed time.</summary>
         public long PresentCount => Interlocked.Read(ref _presentCount);
 
-        public FrameRateMonitor(int processId)
+        /// <param name="sessionPrefix">Another name, for a second counter on the same Roblox window (the lag check).</param>
+        public FrameRateMonitor(int processId, string? sessionPrefix = null)
         {
+            _sessionPrefix = sessionPrefix ?? SessionPrefix;
             _processId = (uint)processId;
             _callback = OnEvent;
         }
@@ -155,7 +162,9 @@ namespace Bloxstrap.Integrations
             if (*(uint*)(header + 12) != _processId)
                 return;
 
-            if (*(ushort*)(header + 40) != PresentStartEventId)
+            ushort eventId = *(ushort*)(header + 40);
+
+            if (eventId != PresentStartEventId && eventId != SwapChainPresentStartEventId)
                 return;
 
             if (*(Guid*)(header + 24) != DxgiProvider)
@@ -170,6 +179,11 @@ namespace Bloxstrap.Integrations
 
             if (*(ushort*)(header + 86) >= 8)
                 swapChain = *(ulong*)(*(IntPtr*)(header + 96));
+
+            // a PC that sends both would count every frame twice, so each kind gets its own list (pointers are always
+            // even, so +1 can't be another swapchain) and the busiest list wins
+            if (eventId == SwapChainPresentStartEventId)
+                swapChain |= 1;
 
             // EVENT_HEADER.TimeStamp @16, a raw QPC value since the session uses ClientContext 1
             long timestamp = *(long*)(header + 16);
@@ -238,6 +252,26 @@ namespace Bloxstrap.Integrations
             }
 
             return best;
+        }
+
+        /// <summary>Longest wait between two frames in the last two seconds, in milliseconds (busiest swapchain).</summary>
+        public double GetWorstGap()
+        {
+            lock (_frames)
+            {
+                var busiest = _frames.Values.OrderByDescending(queue => queue.Count).FirstOrDefault();
+
+                if (busiest is null || busiest.Count < 2)
+                    return 0;
+
+                var times = busiest.ToArray();
+                long worst = 0;
+
+                for (int i = 1; i < times.Length; i++)
+                    worst = Math.Max(worst, times[i] - times[i - 1]);
+
+                return worst * 1000.0 / Stopwatch.Frequency;
+            }
         }
 
         /// <summary>Frame rate of every swapchain, for the log.</summary>

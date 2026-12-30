@@ -17,9 +17,13 @@ Each favourite has:
 
 If you delete a favourite, its desktop shortcut stops working (it tells you when you click it).
 
+## Private servers
+
+Every private server your [saved accounts](Accounts.md) own or were let into, with the games you play most at the top. Pick which account joins and press Join. With more than 6 there's a search box and a "Show all" button. If Join is greyed out, that server isn't active anymore.
+
 ## AFK setup
 
-Tick "Part of my AFK setup" on the favourites you leave running. "Open my AFK setup" opens all of them, each as its own saved account, about 12 seconds apart, then tiles the windows over your screen. "Desktop shortcut for it" makes a shortcut that does the same thing.
+Tick "Part of my AFK setup" on the favourites you leave running. "Open my AFK setup" opens all of them, each as its own saved account and all at the same time, then tiles the windows over your screen. "Desktop shortcut for it" makes a shortcut that does the same thing. Games with their own [game profile](Gameplay.md#game-profiles) open after the others, one by one, because Roblox reads those settings while it starts.
 
 **Start with Windows** opens the AFK setup about 20 seconds after you log in, once the internet is up. Good for a setup that should come back by itself after your PC restarts.
 
@@ -73,6 +77,7 @@ Pick what you want a message for:
 - **Scheduled open/close** - a scheduled launch opened or closed a game
 - **Smart macro rejoined or stopped** - a smart macro rule rejoined or stopped
 - **Friend started playing** - same as [friend alerts](Gameplay.md#friend-alerts), on your phone
+- **A game got an update** - same as [game updates](Gameplay.md#game-updates), on your phone
 
 Messages say which saved account it was, so you can tell your alts apart.
 

@@ -10,7 +10,7 @@
              mc:Ignorable="d"
              d:DataContext="{d:DesignInstance vm:OverlayOptionsViewModel}"
              d:DesignWidth="600">
-    <!-- PSYstrap: overlay options, shown both on the Settings "Overlay" page and in the in-game menu -->
+    <!-- PSYstrap: overlay options, shown on the Settings "Overlay" page (the in-game menu has the same options in its own layout) -->
     <StackPanel>
         <controls:OptionControl Header="Show counters" Description="The counters in the corner of Roblox. The menu key still works when they're off.">
             <ui:ToggleSwitch IsChecked="{Binding Enabled, Mode=TwoWay}" />
@@ -57,7 +57,7 @@
             </ComboBox>
         </controls:OptionControl>
 
-        <controls:OptionControl Header="Menu key" Description="Opens this menu in game.">
+        <controls:OptionControl Header="Menu key" Description="Tap it in game for the menu, hold it for the quick wheel.">
             <ComboBox Width="160" Padding="10,5,10,5" ItemsSource="{Binding MenuKeys, Mode=OneTime}" SelectedItem="{Binding MenuKey, Mode=TwoWay}">
                 <ComboBox.ItemTemplate>
                     <DataTemplate>
@@ -67,17 +67,22 @@
             </ComboBox>
         </controls:OptionControl>
 
+        <controls:OptionControl Header="Hold for the wheel" Description="Off means the menu key always opens the full menu, right when you press it.">
+            <ui:ToggleSwitch IsChecked="{Binding HoldForWheel, Mode=TwoWay}" />
+        </controls:OptionControl>
+
+        <TextBlock Text="Shaders" FontSize="19" FontFamily="{DynamicResource PsyMarkerFont}" Margin="0,14,0,0" />
+        <controls:OptionControl Header="Shader" Description="{Binding ShaderText, Mode=OneWay}">
+            <ComboBox Width="160" Padding="10,5,10,5" ItemsSource="{Binding Shaders, Mode=OneTime}" DisplayMemberPath="Name" SelectedItem="{Binding PickedShader, Mode=TwoWay}"
+                      IsEnabled="{Binding ShadersSupported, Mode=OneTime}" AutomationProperties.Name="Shader" />
+        </controls:OptionControl>
+        <TextBlock Margin="2,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                   Text="Changes how Roblox looks. Nothing is put into the game, it's drawn on a copy of the picture and shown on top. Roblox hasn't said if they're fine with this kind, so use it at your own risk. It's easier to pick one from the in-game menu, where you see it on your game right away." />
+
         <TextBlock Text="Macros" FontSize="19" FontFamily="{DynamicResource PsyMarkerFont}" Margin="0,14,0,0" />
         <overlay:MacroOptionsControl />
 
         <TextBlock Text="Roblox" FontSize="19" FontFamily="{DynamicResource PsyMarkerFont}" Margin="0,14,0,0" />
-
-        <StackPanel Visibility="{Binding ApplyNowVisibility, Mode=OneTime}">
-            <ui:Button Margin="0,8,0,0" Icon="Server24" HorizontalAlignment="Left" Content="Hop to the smallest server of this game" Command="{Binding SmallestServerCommand}" />
-            <TextBlock Margin="2,4,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{Binding ServerHopStatus, Mode=OneWay}" />
-            <ui:Button Margin="0,8,0,0" Icon="EyeOff24" HorizontalAlignment="Left" Content="{Binding DiscordHideText, Mode=OneWay}" Command="{Binding DiscordHideCommand}" />
-            <ui:Button Margin="0,8,0,0" Icon="Globe24" HorizontalAlignment="Left" Content="Server browser (pick a server)" Command="{Binding ServerBrowserCommand}" />
-        </StackPanel>
 
         <controls:OptionControl Header="Potato mode (disable graphics)"
             Description="Lowest textures, no grass, no anti-aliasing, lowest detail, graphics level 1. Helps slow PCs, bad wifi and running lots of windows. Works from the next time Roblox opens.">
@@ -98,9 +103,6 @@
             </StackPanel>
         </controls:OptionControl>
         <TextBlock Margin="2,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{Binding RobloxFramerateCapText, Mode=OneWay}" />
-        <ui:Button Margin="0,8,0,0" Icon="ArrowClockwise24" Appearance="Success" HorizontalAlignment="Left"
-                   Content="Restart Roblox to apply (rejoins this server)"
-                   Command="{Binding ApplyNowCommand}" Visibility="{Binding ApplyNowVisibility, Mode=OneTime}" />
 
         <!-- live FPS limit: changes while Roblox runs, no restart -->
         <controls:OptionControl Header="Live FPS limit"
@@ -116,7 +118,5 @@
 
         <TextBlock Margin="2,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Visibility="{Binding ExperimentalNoteVisibility, Mode=OneWay}"
                    Text="Nothing to install and nothing touches Roblox. PSYstrap holds it near your number by limiting how much CPU it gets, using the FPS counter to check. Frames aren't as even as a real limiter, so it's best for AFK windows. Needs the FPS counter to work." />
-
-        <TextBlock Margin="2,6,0,0" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="#5FE04C" Visibility="{Binding LiveLimitStatusVisibility, Mode=OneWay}" Text="{Binding LiveLimitStatus, Mode=OneWay}" />
     </StackPanel>
 </UserControl>

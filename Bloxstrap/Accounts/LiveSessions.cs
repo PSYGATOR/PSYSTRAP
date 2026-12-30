@@ -13,6 +13,8 @@ namespace Bloxstrap.Accounts
             public string ServerId { get; set; } = "";
             public string AccessCode { get; set; } = "";
             public bool IsPrivate { get; set; }
+            /// <summary>A server the game teleported you to; nobody can be sent there from outside.</summary>
+            public bool IsReserved { get; set; }
             public long UserId { get; set; }
             public DateTime Joined { get; set; }
         }
@@ -34,6 +36,7 @@ namespace Bloxstrap.Accounts
                     ServerId = data.JobId,
                     AccessCode = data.AccessCode,
                     IsPrivate = data.ServerType == ServerType.Private,
+                    IsReserved = data.ServerType == ServerType.Reserved,
                     UserId = data.UserId,
                     Joined = DateTime.Now
                 };

@@ -73,6 +73,9 @@ namespace Bloxstrap
 
         private int _appPid = 0;
 
+        // PSYstrap: every client this launch started (more than one when accounts are opened all at once)
+        private readonly List<int> _groupPids = new();
+
         public IBootstrapperDialog? Dialog = null;
 
         public bool IsStudioLaunch => _launchMode != LaunchMode.Player;
@@ -573,6 +576,10 @@ namespace Bloxstrap
             RobloxUserSettings.ApplyFramerateCap(_gameProfile is { FramerateCap: not 0 } ? _gameProfile.FramerateCap : null);
             PotatoMode.ApplyGraphicsQuality(PotatoForThisLaunch, allowCap: _gameProfile is not { FramerateCap: not 0 });
 
+            // PSYstrap: Windows remembers the graphics card per exe path, and that path changes with every Roblox update
+            if (_launchMode == LaunchMode.Player && App.Settings.Prop.Gameplay.PreferFastGpu)
+                Diagnostics.GpuInfo.PreferFastGpu(AppData.ExecutablePath);
+
             // PSYstrap multi-instance: claim Roblox's singleton names first, then start from a free instance path
             string launchDirectory = AppData.Directory;
 
@@ -581,13 +588,21 @@ namespace Bloxstrap
                 try
                 {
                     MultiInstance.EnsureHost();
-                    launchDirectory = MultiInstance.GetLaunchDirectory(AppData.Directory);
+
+                    if (!App.LaunchSettings.GroupFlag.Active)
+                        launchDirectory = MultiInstance.GetLaunchDirectory(AppData.Directory);
                 }
                 catch (Exception ex)
                 {
                     App.Logger.WriteException(LOG_IDENT, ex);
                     Frontend.ShowMessageBox($"Couldn't set up another Roblox instance:\n\n{ex.Message}", MessageBoxImage.Warning);
                 }
+            }
+
+            if (_launchMode == LaunchMode.Player && App.LaunchSettings.GroupFlag.Active)
+            {
+                StartRobloxGroup();
+                return;
             }
 
             var startInfo = new ProcessStartInfo()
@@ -675,6 +690,121 @@ namespace Bloxstrap
             if (IsStudioLaunch)
                 return;
 
+            StartWatcher(_appPid, logFileName, StartIntegrations());
+
+            // allow for window to show, since the log is created pretty far beforehand
+            Thread.Sleep(1000);
+        }
+
+        /// <summary>
+        /// PSYstrap: starts several clients at the same moment (several accounts, or the AFK setup), each from its own
+        /// instance slot, then gives each one its watcher. Everything slow - version check, mods - was done once for all.
+        /// </summary>
+        private void StartRobloxGroup()
+        {
+            const string LOG_IDENT = "Bootstrapper::StartRobloxGroup";
+
+            var links = new List<string> { _launchCommandLine };
+
+            try
+            {
+                links.AddRange(JsonSerializer.Deserialize<List<string>>(Encoding.UTF8.GetString(Convert.FromBase64String(App.LaunchSettings.GroupFlag.Data ?? "")))!);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteLine(LOG_IDENT, "Couldn't read the list of windows to open, only opening the first");
+                App.Logger.WriteException(LOG_IDENT, ex);
+            }
+
+            bool asAdmin = ShouldRunAsAdmin();
+            string logDirectory = Path.Combine(Paths.LocalAppData, "Roblox", "logs");
+            Directory.CreateDirectory(logDirectory);
+            var oldLogs = Directory.GetFiles(logDirectory, "*.log").ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (string link in links)
+            {
+                if (_cancelTokenSource.IsCancellationRequested)
+                    break;
+
+                try
+                {
+                    // each start is recorded straight away, so the next one picks the next free slot
+                    string directory = MultiInstance.GetLaunchDirectory(AppData.Directory);
+
+                    var startInfo = new ProcessStartInfo
+                    {
+                        FileName = Path.Combine(directory, Path.GetFileName(AppData.ExecutablePath)),
+                        Arguments = link,
+                        WorkingDirectory = directory
+                    };
+
+                    if (asAdmin)
+                    {
+                        startInfo.Verb = "runas";
+                        startInfo.UseShellExecute = true;
+                    }
+
+                    using var process = Process.Start(startInfo)!;
+                    MultiInstance.RecordSlot(process.Id, directory);
+
+                    lock (_groupPids)
+                        _groupPids.Add(process.Id);
+                }
+                catch (Exception ex)
+                {
+                    App.Logger.WriteException(LOG_IDENT, ex);
+                }
+            }
+
+            App.Logger.WriteLine(LOG_IDENT, $"Started {_groupPids.Count} of {links.Count} clients (PIDs {String.Join(", ", _groupPids)}), waiting for their log files");
+
+            // Several log files show up at about the same time. Windows knows which process has which file open, so each
+            // client gets matched to its own log instead of guessing by time.
+            var waiting = _groupPids.ToHashSet();
+            var integrations = new List<int>();
+            bool first = true;
+            var timer = Stopwatch.StartNew();
+
+            while (waiting.Count > 0 && timer.Elapsed < TimeSpan.FromSeconds(45) && !_cancelTokenSource.IsCancellationRequested)
+            {
+                foreach (string file in Directory.GetFiles(logDirectory, "*.log").Where(file => !oldLogs.Contains(file)))
+                {
+                    int owner = FileOwner.Find(file).FirstOrDefault(waiting.Contains);
+
+                    if (owner == 0)
+                        continue;
+
+                    oldLogs.Add(file);
+                    waiting.Remove(owner);
+                    App.Logger.WriteLine(LOG_IDENT, $"PID {owner} writes to {Path.GetFileName(file)}");
+
+                    // custom integrations are opened once, and close with the first window
+                    StartWatcher(owner, file, first ? StartIntegrations() : integrations);
+                    first = false;
+                }
+
+                // one that already quit won't ever have a log
+                foreach (int gone in waiting.Where(pid => MultiInstance.GetStartTime(pid) is null).ToList())
+                {
+                    App.Logger.WriteLine(LOG_IDENT, $"PID {gone} closed before it got going");
+                    waiting.Remove(gone);
+                }
+
+                Thread.Sleep(100);
+            }
+
+            foreach (int pid in waiting)
+                App.Logger.WriteLine(LOG_IDENT, $"No log file for PID {pid}, so it runs without a watcher");
+
+            // allow for windows to show, since the logs are created pretty far beforehand
+            Thread.Sleep(1000);
+        }
+
+        /// <summary>Launches the custom integrations; returns the ones to close again with Roblox.</summary>
+        private List<int> StartIntegrations()
+        {
+            const string LOG_IDENT = "Bootstrapper::StartIntegrations";
+
             var autoclosePids = new List<int>();
 
             // launch custom integrations now
@@ -706,31 +836,33 @@ namespace Bloxstrap
                     autoclosePids.Add(pid);
             }
 
-            // PSYstrap: the watcher also hosts the in-game overlay/menu, so it always runs alongside Roblox
+            return autoclosePids;
+        }
+
+        /// <summary>
+        /// PSYstrap: the watcher also hosts the in-game overlay/menu, so it always runs alongside Roblox. One per client
+        /// (multi-instance runs several side by side).
+        /// </summary>
+        private static void StartWatcher(int robloxPid, string logFileName, List<int> autoclosePids)
+        {
+            using var ipl = new InterProcessLock($"Watcher-{robloxPid}", TimeSpan.FromSeconds(5));
+
+            var watcherData = new WatcherData
             {
-                // one watcher per Roblox client (multi-instance runs several side by side)
-                using var ipl = new InterProcessLock($"Watcher-{_appPid}", TimeSpan.FromSeconds(5));
+                ProcessId = robloxPid,
+                LogFile = logFileName,
+                AutoclosePids = autoclosePids
+            };
 
-                var watcherData = new WatcherData 
-                { 
-                    ProcessId = _appPid, 
-                    LogFile = logFileName, 
-                    AutoclosePids = autoclosePids
-                };
+            string watcherDataArg = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(watcherData)));
 
-                string watcherDataArg = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(watcherData)));
+            string args = $"-watcher \"{watcherDataArg}\"";
 
-                string args = $"-watcher \"{watcherDataArg}\"";
+            if (App.LaunchSettings.TestModeFlag.Active)
+                args += " -testmode";
 
-                if (App.LaunchSettings.TestModeFlag.Active)
-                    args += " -testmode";
-
-                if (ipl.IsAcquired)
-                    Process.Start(Paths.Process, args);
-            }
-
-            // allow for window to show, since the log is created pretty far beforehand
-            Thread.Sleep(1000);
+            if (ipl.IsAcquired)
+                Process.Start(Paths.Process, args);
         }
 
         private bool ShouldRunAsAdmin()
@@ -779,14 +911,22 @@ namespace Bloxstrap
                     App.Logger.WriteException(LOG_IDENT, ex);
                 }
             }
-            else if (_appPid != 0)
+            else
             {
-                try
+                int[] started;
+
+                lock (_groupPids)
+                    started = _appPid != 0 ? new[] { _appPid } : _groupPids.ToArray();
+
+                foreach (int pid in started)
                 {
-                    using var process = Process.GetProcessById(_appPid);
-                    process.Kill();
+                    try
+                    {
+                        using var process = Process.GetProcessById(pid);
+                        process.Kill();
+                    }
+                    catch (Exception) { }
                 }
-                catch (Exception) { }
             }
 
             Dialog?.CloseBootstrapper();

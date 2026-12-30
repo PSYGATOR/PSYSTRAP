@@ -21,6 +21,8 @@ Off by default. Roblox kicks you after 20 minutes of not doing anything. With th
 
 If the Roblox window is in the background it waits until you haven't touched your PC for a minute, quickly does the wiggle in Roblox, then puts you back in the window you were using. Macros playing count as activity, so it won't get in their way.
 
+This is fake input, so it can break Roblox's rules just like macros. Read the warning on the [Macros](Macros.md) page.
+
 ## Mute windows in the background
 
 On by default. With more than one Roblox open, only the window you used last makes sound. The others get muted in the Windows volume mixer and come back when you click into them.
@@ -94,6 +96,14 @@ Off by default. A popup in the corner of your screen when someone on your friend
 It needs a [saved account](Accounts.md), because Roblox only tells you where your friends are if you're logged in. Pick which account's friends to watch. It checks once a minute while Roblox is open. If a friend has joins turned off in their privacy settings you get the alert but can't follow them in.
 
 With a few Roblox windows open, only one of them does the checking, so you don't get the same popup 3 times.
+
+## Game updates
+
+Off by default. A popup when a game on your list gets an update. Click it to play. Add games with a link or place ID, or press "Add my most played" for your top 5 of the last 30 days, then hit Save.
+
+Windows' Task Scheduler starts the check every 15 minutes, so it works with Roblox and PSYstrap closed. Roblox only says when a game was last changed, not what changed, so small fixes count too and now and then the alert is for nothing big. You get at most one alert per game every 3 hours.
+
+No popups at all? Check that Do not disturb is off in Windows Settings > System > Notifications. It hides every PSYstrap popup, friend alerts too.
 
 ## Discord
 

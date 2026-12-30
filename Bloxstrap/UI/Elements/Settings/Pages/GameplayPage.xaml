@@ -245,6 +245,38 @@
         </controls:OptionControl>
         <TextBlock Style="{StaticResource Note}" Text="{Binding FriendAlertsNote, Mode=OneTime}" />
 
+        <!-- game updates -->
+        <TextBlock Text="Game updates" Style="{StaticResource Section}" />
+
+        <controls:OptionControl Header="Tell me when a game updates"
+            Description="A popup when a game on this list gets an update, even with Roblox closed. It checks every 15 minutes. Small fixes count too, so now and then it's nothing big. Popups don't show while Windows' Do not disturb is on.">
+            <ui:ToggleSwitch IsChecked="{Binding GameUpdateAlerts, Mode=TwoWay}" />
+        </controls:OptionControl>
+
+        <ItemsControl ItemsSource="{Binding WatchedGames}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Style="{StaticResource RowBorder}">
+                        <DockPanel>
+                            <ui:Button DockPanel.Dock="Right" Icon="Delete24" Appearance="Transparent" ToolTip="Stop watching" AutomationProperties.Name="Stop watching"
+                                       Command="{Binding DataContext.UnwatchGameCommand, ElementName=GameplayPageView}" CommandParameter="{Binding}" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Name, Mode=OneTime}" FontSize="14" FontWeight="Medium" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Updated, Mode=OneWay}" FontSize="12" Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <WrapPanel Margin="0,10,0,0">
+            <ui:TextBox Width="300" Margin="0,0,8,6" PlaceholderText="Game link or place ID to watch" Text="{Binding NewWatchedGame, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            <ui:Button Margin="0,0,8,6" Icon="Add24" Content="Watch" Command="{Binding WatchGameCommand}" />
+            <ui:Button Margin="0,0,8,6" Icon="Games24" Content="Add my most played" Command="{Binding WatchMostPlayedCommand}" />
+        </WrapPanel>
+        <TextBlock Style="{StaticResource Note}" Text="{Binding WatchStatus, Mode=OneWay}" />
+
         <!-- discord -->
         <TextBlock Text="Discord" Style="{StaticResource Section}" />
         <TextBlock Style="{StaticResource Note}" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}"

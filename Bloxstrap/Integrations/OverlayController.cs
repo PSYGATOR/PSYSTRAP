@@ -5,6 +5,8 @@ using System.Windows.Threading;
 using Bloxstrap.UI.Elements.Overlay;
 using Bloxstrap.UI.ViewModels.Overlay;
 
+using Wpf.Ui.Common;
+
 namespace Bloxstrap.Integrations
 {
     /// <summary>
@@ -79,8 +81,9 @@ namespace Bloxstrap.Integrations
             _liveLimit = new LiveFpsLimiter(robloxProcessId, () => _frameRate.Running ? _frameRate.GetFrameRate() : null);
 
             _remapper = new KeyRemapper(IsRobloxFocusedThreadSafe);
-            _hooks = new InputHooks { ShouldCountClicks = IsRobloxFocused, Intercept = _remapper.Intercept };
+            _hooks = new InputHooks { ShouldCountClicks = IsRobloxFocused, Intercept = _remapper.Intercept, KeepKey = KeepsKey };
             _hooks.KeyPressed += OnKeyPressed;
+            _hooks.KeyReleased += OnKeyReleased;
 
             _hud = new OverlayWindow();
             _hud.ApplyVisibility(App.Settings.Prop.Overlay, _frameRate.Running);
@@ -102,11 +105,26 @@ namespace Bloxstrap.Integrations
             // smart macros get their own player so they don't fight with F7 playback
             _smartRunner = new Macros.SmartMacroRunner(GetClientAreaThreadSafe, IsRobloxFocusedThreadSafe,
                 new Macros.MacroPlayer(GetClientAreaThreadSafe, IsRobloxFocusedThreadSafe),
-                () => Application.Current.Dispatcher.Invoke(() => RestartRoblox(_getGame()?.GetInviteDeeplink(false))));
+                () => Application.Current.Dispatcher.Invoke(() => RestartRoblox(_getGame())));
 
-            _options.ApplyNowRequested += (_, _) => RestartRoblox(_getGame()?.GetInviteDeeplink(false));
+            _options.RejoinRequested += (_, _) => Rejoin();
+            _options.InstancesRequested += (_, _) =>
+            {
+                CloseMenu(refocusRoblox: false);
+                Process.Start(Paths.Process, "-instances");
+            };
+            _options.LeftMenu += (_, _) => CloseMenu(refocusRoblox: false);
+            _options.DialogOpen += (_, open) => OnDialogOpen(open);
+            _options.PropertyChanged += (_, e) => OnStatusChanged(e.PropertyName);
+            _options.ApplyNowRequested += (_, _) => RestartRoblox(_getGame());
             _options.SmallestServerRequested += async (_, _) => await HopToSmallestServer();
             _options.DiscordHideRequested += (_, _) => ToggleDiscordHidden();
+            _options.BringAltsRequested += async (_, _) => await BringAlts();
+            _options.LagCheckRequested += (_, _) =>
+            {
+                CloseMenu(refocusRoblox: true); // measure it the way you play it: focused
+                Process.Start(Paths.Process, $"-lagcheck {robloxProcessId}");
+            };
             _options.ServerBrowserRequested += (_, _) =>
             {
                 CloseMenu(refocusRoblox: false);
@@ -115,11 +133,24 @@ namespace Bloxstrap.Integrations
 
             _options.Changed += (_, _) =>
             {
+                Guard(UpdateShader); // right away, so you see it change while picking
                 _hud.ApplyVisibility(App.Settings.Prop.Overlay, _frameRate.Running);
                 _hintUntil = DateTime.Now.AddSeconds(5);
             };
 
             StartMacroWatcher();
+
+            _holdTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(HoldMilliseconds) };
+            _holdTimer.Tick += (_, _) => Guard(OnHeld);
+
+            // made ahead of time: building it takes a moment, and the menu key arrives in a hook that must answer quickly
+            _prepareTimer = new DispatcherTimer(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(3) };
+            _prepareTimer.Tick += (_, _) =>
+            {
+                _prepareTimer.Stop();
+                Guard(() => GetMenu());
+            };
+            _prepareTimer.Start();
 
             _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(200), DispatcherPriority.Normal, (_, _) => SafeTick(), Application.Current.Dispatcher);
             _timer.Start();
@@ -218,6 +249,89 @@ namespace Bloxstrap.Integrations
                 }
             }
         }
+
+        #region Shaders
+        private Shaders.ShaderOverlay? _shader;
+        private IntPtr _shaderWindow;
+        private bool _shaderFailed;
+        private bool _macroIsLooking;
+        private bool _playingHere = true;
+        private IntPtr _lastForeground;
+
+        /// <summary>
+        /// Starts, changes or stops the shader to match the settings. With several Roblox windows open only the one being
+        /// played gets it: the others would just be using up the graphics card.
+        /// </summary>
+        private void UpdateShader()
+        {
+            if (_disposed)
+                return;
+
+            var look = App.Settings.Prop.Overlay.Shader;
+            IntPtr window = GetRobloxWindow();
+            bool focused = IsRobloxFocused() || IsMenuFocused();
+            IntPtr foreground = GetForegroundWindow();
+
+            if (focused)
+                _playingHere = true;
+            else if (foreground != _lastForeground && IsRobloxWindow(foreground))
+                _playingHere = false;
+
+            _lastForeground = foreground;
+
+            if (look == ShaderLook.None)
+                _shaderFailed = false; // picking one again gives it another go
+
+            if (look == ShaderLook.None || !_playingHere || _shaderFailed || window == IntPtr.Zero || !Shaders.ShaderOverlay.Supported)
+            {
+                StopShader();
+                return;
+            }
+
+            if (_shader is null || _shaderWindow != window)
+            {
+                StopShader();
+                _shader = new Shaders.ShaderOverlay(window, look);
+                _shader.Failed += message => Application.Current.Dispatcher.BeginInvoke(() =>
+                {
+                    _shaderFailed = true;
+                    Say(message, 6);
+                });
+                _shaderWindow = window;
+            }
+            else if (_shader.Look != look)
+                _shader.Look = look;
+
+            _shader.Slow = !focused;
+            _shader.HiddenFromCapture = _macroIsLooking || _smartRunner.Running || Shaders.ShaderOverlay.CaptureWanted;
+        }
+
+        private void StopShader()
+        {
+            var shader = _shader;
+            _shader = null;
+            _shaderWindow = IntPtr.Zero;
+
+            if (shader is not null)
+                Task.Run(shader.Dispose); // waits for its thread, which the menu shouldn't
+        }
+
+        private static bool IsRobloxWindow(IntPtr window)
+        {
+            try
+            {
+                if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out int pid) == 0)
+                    return false;
+
+                using var process = Process.GetProcessById(pid);
+                return process.ProcessName == "RobloxPlayerBeta";
+            }
+            catch
+            {
+                return false; // it closed in the meantime
+            }
+        }
+        #endregion
 
         #region Sync between Roblox windows
         // Every Roblox window has its own overlay process with its own copy of the settings and macro list.
@@ -324,8 +438,18 @@ namespace Bloxstrap.Integrations
             // macro status always shows while a macro is recording/playing, even with the counters switched off
             _hud.SetCountersVisible(settings.Enabled);
             UpdateMacroStatus();
+            UpdateShader();
 
-            bool show = (settings.Enabled || macroActive) && (robloxFocused || IsMenuFocused()) && TryGetRobloxClientRect(out _, out _);
+            KeepMenuInPlace(robloxFocused);
+
+            // a yes/no question must not get lost behind the game
+            if (_dialogOpen && FindDialog() is UI.Elements.Dialogs.FluentMessageBox { Topmost: false } question)
+                question.Topmost = true;
+
+            UpdateToast(robloxFocused);
+
+            // the full menu covers the corners too, so the counters only stay up next to it while they're being set up
+            bool show = (settings.Enabled || macroActive) && (robloxFocused || (IsMenuFocused() && _menu!.ShowsCounters)) && TryGetRobloxClientRect(out _, out _);
 
             if (!show)
             {
@@ -496,17 +620,7 @@ namespace Bloxstrap.Integrations
             if (virtualKey != (int)App.Settings.Prop.Overlay.MenuKey)
                 return;
 
-            try
-            {
-                if (_menu is not null && _menu.IsVisible)
-                    CloseMenu();
-                else if (IsRobloxFocused())
-                    OpenMenu();
-            }
-            catch (Exception ex)
-            {
-                App.Logger.WriteException(LOG_IDENT, ex);
-            }
+            Guard(OnMenuKeyDown);
         }
 
         /// <summary>F6 starts/stops recording, F7 plays/stops the selected macro. Only for the focused client.</summary>
@@ -517,7 +631,7 @@ namespace Bloxstrap.Integrations
                 if (_smartRunner.Running)
                 {
                     _smartRunner.Stop();
-                    _hud.SetHiddenFromCapture(false);
+                    HideFromCapture(false);
                     _hud.SetMacroStatus("Smart macro stopped");
                     _macroMessageUntil = DateTime.Now.AddSeconds(3);
                     return;
@@ -536,7 +650,7 @@ namespace Bloxstrap.Integrations
                     return;
                 }
 
-                _hud.SetHiddenFromCapture(true);
+                HideFromCapture(true);
                 _smartRunner.Start(smart);
                 return;
             }
@@ -625,6 +739,16 @@ namespace Bloxstrap.Integrations
             return _rotationActive;
         }
 
+        /// <summary>Smart macros and turn-taking look at the screen: they should see Roblox, not our own things on top of it.</summary>
+        private void HideFromCapture(bool hidden)
+        {
+            _hud.SetHiddenFromCapture(hidden);
+            _macroIsLooking = hidden;
+
+            if (_shader is not null)
+                _shader.HiddenFromCapture = hidden || Shaders.ShaderOverlay.CaptureWanted;
+        }
+
         private void UpdateMacroStatus()
         {
             if (_smartRunner.Running)
@@ -636,7 +760,7 @@ namespace Bloxstrap.Integrations
             }
 
             // turn-taking (run from the Instances window) screenshots this client too
-            _hud.SetHiddenFromCapture(IsRotationActive());
+            HideFromCapture(IsRotationActive());
 
             if (_recorder.Recording)
                 _hud.SetMacroStatus($"● REC {_recorder.Elapsed:m\\:ss}  ·  F6 to stop", recording: true);
@@ -675,38 +799,175 @@ namespace Bloxstrap.Integrations
             _options.DiscordHideText = hidden ? "Show this game on Discord again" : "Hide this game from Discord";
         }
 
+        // Tap the menu key: full menu. Hold it: the wheel opens, and letting go picks what the mouse points at.
+        private const int HoldMilliseconds = 210;
+
+        private enum MenuPress { None, Waiting, Wheel }
+
+        private readonly DispatcherTimer _holdTimer;
+        private readonly DispatcherTimer _prepareTimer;
+        private MenuPress _press;
+        private bool _dialogOpen;
+        private POINT _mouseBefore;
+
+        private static void Guard(Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException(LOG_IDENT, ex);
+            }
+        }
+
+        private void OnMenuKeyDown()
+        {
+            if (_leaving is not null)
+            {
+                // "press it to stay"
+                _leaving.Cancel();
+                return;
+            }
+
+            if (_menu is not null && _menu.IsVisible)
+            {
+                CloseMenu();
+                return;
+            }
+
+            if (_dialogOpen)
+            {
+                RaiseDialog();
+                return;
+            }
+
+            if (!IsRobloxFocused())
+                return;
+
+            if (!App.Settings.Prop.Overlay.HoldForWheel)
+            {
+                OpenMenu();
+                return;
+            }
+
+            _press = MenuPress.Waiting;
+            _holdTimer.Stop();
+            _holdTimer.Start();
+        }
+
+        private void OnKeyReleased(int virtualKey)
+        {
+            if (virtualKey == (int)App.Settings.Prop.Overlay.MenuKey)
+                Guard(OnMenuKeyUp);
+        }
+
+        private void OnMenuKeyUp()
+        {
+            var press = _press;
+            _press = MenuPress.None;
+            _holdTimer.Stop();
+
+            if (press == MenuPress.Waiting && IsRobloxFocused())
+                OpenMenu();
+            else if (press == MenuPress.Wheel && _menu is { IsVisible: true, IsWheel: true })
+                PickFromWheel();
+        }
+
+        /// <summary>The key has been down long enough to count as holding it.</summary>
+        private void OnHeld()
+        {
+            _holdTimer.Stop();
+
+            if (_press != MenuPress.Waiting)
+                return;
+
+            _press = MenuPress.None;
+
+            if (IsRobloxFocused() && IsMenuKeyDown())
+                OpenWheel();
+        }
+
+        private bool IsMenuKeyDown() => _hooks.IsKeyDown((int)App.Settings.Prop.Overlay.MenuKey);
+
+        /// <summary>Roblox doesn't get to see the menu key: Right Shift would flip shift lock every time the menu opens.</summary>
+        private bool KeepsKey(int virtualKey) =>
+            virtualKey == (int)App.Settings.Prop.Overlay.MenuKey && (IsRobloxFocused() || IsMenuFocused());
+
+        private OverlayMenuWindow GetMenu()
+        {
+            if (_menu is not null)
+                return _menu;
+
+            UI.Elements.Base.WpfUiWindow.ApplyAppTheme();
+
+            _menu = new OverlayMenuWindow(_options);
+            _menu.Prepare();
+            _menu.CloseRequested += (_, _) => Guard(() => CloseMenu());
+            _menu.WheelClicked += (_, _) => Guard(PickFromWheel);
+
+            // it covers all of Roblox and stays on top, so it must never be left over another program
+            _menu.Deactivated += (_, _) => CloseMenu(refocusRoblox: false);
+
+            return _menu;
+        }
+
+        /// <summary>Puts the menu exactly over Roblox's picture.</summary>
+        private void PlaceMenu(OverlayMenuWindow menu, bool activate)
+        {
+            if (!TryGetRobloxClientRect(out var client, out _))
+                return;
+
+            // already there: leave the window order alone, or it would keep jumping in front of the counters
+            if (!activate && menu.IsVisible && GetWindowRect(menu.Handle, out var now)
+                && now.Left == client.Left && now.Top == client.Top && now.Right == client.Right && now.Bottom == client.Bottom)
+                return;
+
+            SetWindowPos(menu.Handle, HWND_TOPMOST, client.Left, client.Top, client.Right - client.Left, client.Bottom - client.Top, activate ? 0 : SWP_NOACTIVATE);
+        }
+
+        private void ShowMenu(OverlayMenuWindow menu)
+        {
+            PlaceMenu(menu, activate: false);
+            menu.Show();
+            PlaceMenu(menu, activate: true); // showing it can move it back to where WPF last had it
+            menu.Activate();
+            SetForegroundWindow(menu.Handle);
+
+            if (GetForegroundWindow() != menu.Handle)
+                App.Logger.WriteLine(LOG_IDENT, "Windows didn't give the menu the focus");
+        }
+
         private void OpenMenu()
         {
             UpdateDiscordHideText();
+            UpdateMenuInfo();
 
-            if (_menu is null)
-            {
-                _menu = new OverlayMenuWindow(_options);
-                _menu.CloseRequested += (_, _) => CloseMenu();
+            // what happened last time isn't news anymore
+            if (!_bringing)
+                _options.BringAltsStatus = "";
 
-                // clicking back into Roblox closes the menu
-                _menu.Deactivated += (_, _) =>
-                {
-                    if (_menu.IsVisible && IsRobloxFocused())
-                        CloseMenu(refocusRoblox: false);
-                };
-            }
+            _options.ServerHopStatus = "";
 
-            _menu.Show();
+            var menu = GetMenu();
+            menu.UseMenu();
+            ShowMenu(menu);
+            menu.FocusMenu();
+        }
 
-            if (TryGetRobloxClientRect(out var client, out _))
-            {
-                GetWindowRect(_menu.Handle, out var menuRect);
-                int width = menuRect.Right - menuRect.Left;
-                int height = menuRect.Bottom - menuRect.Top;
-                int x = client.Left + (client.Right - client.Left - width) / 2;
-                int y = client.Top + Math.Max(0, (client.Bottom - client.Top - height) / 2);
+        private void OpenWheel()
+        {
+            var menu = GetMenu();
+            _wheel = BuildWheel();
+            menu.UseWheel(_wheel);
+            GetCursorPos(out _mouseBefore);
+            ShowMenu(menu);
 
-                SetWindowPos(_menu.Handle, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE);
-            }
-
-            _menu.Activate();
-            SetForegroundWindow(_menu.Handle);
+            // start from the middle, so any direction is the same small flick away
+            var center = menu.WheelCenter;
+            SetCursorPos((int)center.X, (int)center.Y);
+            _press = MenuPress.Wheel;
         }
 
         private void CloseMenu(bool refocusRoblox = true)
@@ -714,7 +975,12 @@ namespace Bloxstrap.Integrations
             if (_menu is null || !_menu.IsVisible)
                 return;
 
-            _menu.Hide();
+            bool wheel = _menu.IsWheel;
+            _press = MenuPress.None;
+            _menu.HideMenu();
+
+            if (wheel && refocusRoblox)
+                SetCursorPos(_mouseBefore.X, _mouseBefore.Y);
 
             if (refocusRoblox)
             {
@@ -724,12 +990,363 @@ namespace Bloxstrap.Integrations
                     SetForegroundWindow(window);
             }
         }
+
+        /// <summary>Follows Roblox when it's moved or resized, and gets out of the way if another program came up.</summary>
+        private void KeepMenuInPlace(bool robloxFocused)
+        {
+            if (_menu is null || !_menu.IsVisible)
+                return;
+
+            if (!robloxFocused && !IsMenuFocused())
+                CloseMenu(refocusRoblox: false);
+            else
+            {
+                PlaceMenu(_menu, activate: false);
+
+                // Windows sometimes keeps the focus on Roblox the first time around; ask again
+                if (robloxFocused)
+                {
+                    _menu.Activate();
+                    SetForegroundWindow(_menu.Handle);
+                }
+            }
+        }
+
+        /// <summary>Steps aside for a dialog of ours and comes back when it's done.</summary>
+        private void OnDialogOpen(bool open)
+        {
+            if (open)
+            {
+                _dialogOpen = _menu is { IsVisible: true };
+
+                if (_dialogOpen)
+                    CloseMenu(refocusRoblox: false);
+            }
+            else if (_dialogOpen)
+            {
+                _dialogOpen = false;
+
+                if (GetRobloxWindow() != IntPtr.Zero)
+                    Guard(OpenMenu);
+            }
+        }
+
+        private Window? FindDialog() =>
+            Application.Current.Windows.OfType<Window>().LastOrDefault(window => window.IsVisible && window != _hud && window != _toast && window != _menu);
+
+        /// <summary>
+        /// Clicking the game puts the macro editor behind it, and the menu waits for it to close: put it on top again.
+        /// Windows may not let us take the focus from Roblox, but moving our own window up is always allowed.
+        /// </summary>
+        private void RaiseDialog()
+        {
+            if (FindDialog() is not Window dialog)
+                return;
+
+            if (dialog.WindowState == System.Windows.WindowState.Minimized)
+                dialog.WindowState = System.Windows.WindowState.Normal;
+
+            IntPtr handle = new System.Windows.Interop.WindowInteropHelper(dialog).Handle;
+            const uint flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE;
+            SetWindowPos(handle, HWND_TOPMOST, 0, 0, 0, 0, flags);
+
+            if (!dialog.Topmost)
+                SetWindowPos(handle, HWND_NOTOPMOST, 0, 0, 0, 0, flags);
+
+            dialog.Activate();
+            SetForegroundWindow(handle);
+        }
+
+        private void UpdateMenuInfo()
+        {
+            var game = _getGame();
+            _options.RefreshAlts(game?.UserId ?? 0);
+
+            if (game is null)
+            {
+                _options.GameName = "Not in a game";
+                _options.GameDetail = "Join one to use these";
+                _options.GameIcon = null;
+                return;
+            }
+
+            ShowGame(game);
+
+            if (game.UniverseDetails is null && game.UniverseId != 0)
+                _ = LoadGameAsync(game);
+        }
+
+        private void ShowGame(ActivityData game)
+        {
+            _options.GameName = game.UniverseDetails?.Data.Name ?? "Your game";
+            _options.GameIcon = game.UniverseDetails?.Thumbnail?.ImageUrl;
+            _options.GameDetail = (game.ServerType switch
+            {
+                ServerType.Private => "Private server",
+                ServerType.Reserved => "Special server",
+                _ => "Public server"
+            }) + $", joined at {game.TimeJoined:t}";
+        }
+
+        private async Task LoadGameAsync(ActivityData game)
+        {
+            try
+            {
+                await UniverseDetails.FetchSingle(game.UniverseId);
+                game.UniverseDetails = UniverseDetails.LoadFromCache(game.UniverseId);
+
+                if (_getGame() == game)
+                    ShowGame(game);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException(LOG_IDENT, ex);
+            }
+        }
+        #endregion
+
+        #region Wheel
+        private IReadOnlyList<WheelItem> _wheel = Array.Empty<WheelItem>();
+
+        private IReadOnlyList<WheelItem> BuildWheel()
+        {
+            bool inGame = _getGame() is { PlaceId: > 0 };
+            string server(string text) => inGame ? text : "Join a game first";
+            string selected = App.Settings.Prop.Overlay.SelectedMacro;
+            bool potato = App.Settings.Prop.PotatoMode;
+
+            return new WheelItem[]
+            {
+                new("alts", SymbolRegular.PeopleAdd24, "Bring alts", server("Your alts join this server"), inGame),
+                new("hop", SymbolRegular.ArrowShuffle24, "Hop server", server("Go to the emptiest one"), inGame),
+                new("pick", SymbolRegular.Globe24, "Pick server", server("See them all and choose"), inGame),
+                new("lag", SymbolRegular.Gauge24, "Lag check", "Finds out why it's slow"),
+                new("potato", SymbolRegular.Food24, "Potato mode", potato ? "It's on. Pick to turn it off" : "It's off. Pick to turn it on"),
+                _recorder.Recording
+                    ? new("record", SymbolRegular.RecordStop24, "Stop recording", "Saves your macro")
+                    : new("record", SymbolRegular.Record24, "Record", "Records a new macro. F6 stops it", !_player.Playing && !_smartRunner.Running),
+                _player.Playing
+                    ? new("play", SymbolRegular.Stop24, "Stop macro", _player.MacroName ?? "")
+                    : new("play", SymbolRegular.Play24, "Play macro", selected == "" ? "No macro yet, record one first" : selected, selected != "" && !_recorder.Recording && !_smartRunner.Running),
+                new("rejoin", SymbolRegular.ArrowClockwise24, "Rejoin", server("Restarts Roblox, same server"), inGame),
+            };
+        }
+
+        private async void PickFromWheel()
+        {
+            if (_menu is null || !_menu.IsWheel)
+                return;
+
+            _menu.TrackMouse();
+            int picked = _menu.Picked;
+
+            if (picked == WheelMenu.Hub)
+            {
+                // straight on to the full menu; the key that's maybe still held doesn't count for it anymore
+                _press = MenuPress.None;
+                SetCursorPos(_mouseBefore.X, _mouseBefore.Y);
+                OpenMenu();
+                return;
+            }
+
+            var item = _wheel[picked];
+            CloseMenu();
+            App.Logger.WriteLine(LOG_IDENT, $"Wheel: {item.Id} (available={item.Available})");
+
+            try
+            {
+                if (!item.Available)
+                {
+                    Say(item.Detail is "Join a game first" or "No macro yet, record one first" ? item.Detail : "Stop the macro that's running first");
+                    return;
+                }
+
+                switch (item.Id)
+                {
+                    case "alts":
+                        await BringAlts();
+                        break;
+
+                    case "hop":
+                        if (await StillLeaving("Going to the emptiest server"))
+                            await HopToSmallestServer();
+                        break;
+
+                    case "rejoin":
+                        if (await StillLeaving("Rejoining"))
+                            Rejoin();
+                        break;
+
+                    case "pick":
+                        _options.ServerBrowserCommand.Execute(null);
+                        break;
+
+                    case "lag":
+                        _options.LagCheckCommand.Execute(null);
+                        break;
+
+                    case "potato":
+                        _options.PotatoMode = !_options.PotatoMode;
+                        Say(_options.PotatoMode ? "Potato mode is on. Rejoin to see it." : "Potato mode is off. Rejoin to get your graphics back.");
+                        break;
+
+                    case "record":
+                    case "play":
+                        // both only work with Roblox in front, and getting it back there takes a moment
+                        for (int i = 0; i < 25 && !IsRobloxFocused(); i++)
+                            await Task.Delay(20);
+
+                        HandleMacroKey(item.Id == "record" ? VK_RECORD : VK_PLAY);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException(LOG_IDENT, ex);
+            }
+        }
+
+        private CancellationTokenSource? _leaving;
+
+        /// <summary>A flick is easy to get wrong and these close your game, so there are 3 seconds to change your mind.</summary>
+        private async Task<bool> StillLeaving(string what)
+        {
+            if (_leaving is not null)
+                return false;
+
+            string key = App.Settings.Prop.Overlay.MenuKey.ToEnumName();
+            var leaving = _leaving = new CancellationTokenSource();
+
+            try
+            {
+                for (int left = 3; left > 0; left--)
+                {
+                    Say($"{what} in {left}. Press {key} to stay.", 1.5);
+                    await Task.Delay(1000, leaving.Token);
+                }
+
+                _toast?.Clear();
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                Say("OK, staying here", 2);
+                return false;
+            }
+            finally
+            {
+                _leaving = null;
+                leaving.Dispose();
+            }
+        }
+
+        private void Rejoin()
+        {
+            if (_getGame() is not { PlaceId: > 0 } game)
+            {
+                _options.ServerHopStatus = "Join a game first.";
+                return;
+            }
+
+            RestartRoblox(game);
+        }
+        #endregion
+
+        #region Messages
+        private OverlayToast? _toast;
+
+        private void Say(string text, double seconds = 4)
+        {
+            _toast ??= new OverlayToast();
+            _toast.Say(text, seconds);
+            UpdateToast(IsRobloxFocused());
+        }
+
+        /// <summary>The menu shows these itself; with it closed (picked from the wheel) they pop up over the game instead.</summary>
+        private void OnStatusChanged(string? property)
+        {
+            string text = property switch
+            {
+                nameof(OverlayOptionsViewModel.BringAltsStatus) => _options.BringAltsStatus,
+                nameof(OverlayOptionsViewModel.ServerHopStatus) => _options.ServerHopStatus,
+                _ => ""
+            };
+
+            if (text != "" && _menu is not { IsVisible: true })
+                Say(text, 6);
+        }
+
+        private void UpdateToast(bool robloxFocused)
+        {
+            if (_toast is null)
+                return;
+
+            if (DateTime.Now >= _toast.Until || !robloxFocused || !TryGetRobloxClientRect(out var client, out _))
+            {
+                if (_toast.IsVisible)
+                    _toast.Hide();
+
+                return;
+            }
+
+            if (!_toast.IsVisible)
+                _toast.Show();
+
+            // low in the middle, above where games keep their hotbar
+            _toast.UpdateLayout();
+            GetWindowRect(_toast.Handle, out var size);
+            int x = (client.Left + client.Right - (size.Right - size.Left)) / 2;
+            int y = client.Bottom - (client.Bottom - client.Top) / 5 - (size.Bottom - size.Top);
+            SetWindowPos(_toast.Handle, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         #endregion
 
         /// <summary>
         /// Applies a new frame rate cap: closes Roblox (letting it save its settings), then launches it again through
         /// PSYstrap - which writes the cap before Roblox starts - straight back into the same server when in a game.
         /// </summary>
+        private bool _bringing;
+
+        private async Task BringAlts()
+        {
+            if (_bringing)
+                return;
+
+            _bringing = true;
+
+            try
+            {
+                var game = _getGame();
+
+                if (game is null || game.PlaceId == 0)
+                {
+                    _options.BringAltsStatus = "Join a game first, then bring them to your server.";
+                    return;
+                }
+
+                var here = new Accounts.LiveSessions.Session
+                {
+                    PlaceId = game.PlaceId,
+                    ServerId = game.JobId,
+                    AccessCode = game.AccessCode,
+                    IsPrivate = game.ServerType == ServerType.Private,
+                    IsReserved = game.ServerType == ServerType.Reserved,
+                    UserId = game.UserId
+                };
+
+                _options.BringAltsStatus = await Accounts.AltTools.BringAsync(here, text => _options.BringAltsStatus = text);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException(LOG_IDENT, ex);
+                _options.BringAltsStatus = "Something went wrong bringing them (check the log).";
+            }
+            finally
+            {
+                _bringing = false;
+            }
+        }
+
         private async Task HopToSmallestServer()
         {
             var game = _getGame();
@@ -750,11 +1367,37 @@ namespace Bloxstrap.Integrations
             }
 
             _options.ServerHopStatus = $"Joining a server with {server.Playing}/{server.MaxPlayers} players...";
-            RestartRoblox(RobloxServers.GetJoinLink(game.PlaceId, server.Id));
+            RestartRoblox(game, server.Id);
         }
 
-        /// <param name="joinLink">roblox:// link to open after the restart; null just reopens Roblox.</param>
-        private async void RestartRoblox(string? joinLink)
+        /// <summary>
+        /// The link that puts this window back in a game as the account it's signed in to now. Roblox itself only remembers
+        /// the last account that was opened, so with alts running a plain link comes back as one of those (and kicks it).
+        /// </summary>
+        private static async Task<string> GetReturnLinkAsync(ActivityData game, string? serverId)
+        {
+            bool isPrivate = serverId is null && game.ServerType == ServerType.Private;
+
+            try
+            {
+                var account = Accounts.AccountStore.Load().FirstOrDefault(a => a.UserId == game.UserId);
+                string? session = account is null ? null : Accounts.AccountStore.GetSession(account);
+                string? ticket = session is null ? null : await Accounts.RobloxAuth.GetLaunchTicketAsync(session);
+
+                if (ticket is not null)
+                    return Accounts.RobloxAuth.BuildLaunchLink(ticket, game.PlaceId, isPrivate ? null : serverId ?? game.JobId, isPrivate ? game.AccessCode : null);
+            }
+            catch (Exception ex)
+            {
+                App.Logger.WriteException(LOG_IDENT, ex);
+            }
+
+            return serverId is null ? game.GetInviteDeeplink(false) : RobloxServers.GetJoinLink(game.PlaceId, serverId);
+        }
+
+        /// <param name="game">The game to come back to; null just reopens Roblox.</param>
+        /// <param name="serverId">Another server of that game to go to instead of the one we're in.</param>
+        private async void RestartRoblox(ActivityData? game, string? serverId = null)
         {
             if (_restarting)
                 return;
@@ -763,7 +1406,7 @@ namespace Bloxstrap.Integrations
 
             try
             {
-                string? rejoinLink = joinLink;
+                string? rejoinLink = game is null ? null : await GetReturnLinkAsync(game, serverId);
                 App.Logger.WriteLine(LOG_IDENT, $"Restarting Roblox (join link={(rejoinLink is not null)})");
 
                 CloseMenu(refocusRoblox: false);
@@ -801,11 +1444,17 @@ namespace Bloxstrap.Integrations
             try { _smartRunner.Stop(); } catch (Exception ex) { App.Logger.WriteException(LOG_IDENT, ex); }
             try { _player.Stop(); } catch (Exception ex) { App.Logger.WriteException(LOG_IDENT, ex); }
 
+            try { _shader?.Dispose(); } catch (Exception ex) { App.Logger.WriteException(LOG_IDENT, ex); }
+
             void Cleanup()
             {
                 _timer.Stop();
                 _macroWatcher?.Dispose();
                 _hooks.Dispose();
+                _holdTimer.Stop();
+                _prepareTimer.Stop();
+                _leaving?.Cancel();
+                _toast?.Close();
                 _hud.Close();
                 _menu?.ForceClose();
             }
@@ -832,7 +1481,9 @@ namespace Bloxstrap.Integrations
 
         #region Native
         private static readonly IntPtr HWND_TOPMOST = new(-1);
+        private static readonly IntPtr HWND_NOTOPMOST = new(-2);
         private const uint SWP_NOSIZE = 0x0001;
+        private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOACTIVATE = 0x0010;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -842,8 +1493,11 @@ namespace Bloxstrap.Integrations
         private struct POINT { public int X, Y; }
 
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT point);
+        [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr hWnd, out int processId);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr hWnd, out RECT rect);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
