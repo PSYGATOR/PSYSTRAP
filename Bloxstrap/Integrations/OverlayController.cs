@@ -26,6 +26,8 @@ namespace Bloxstrap.Integrations
         private readonly LiveFpsLimiter _liveLimit;
         private readonly InputHooks _hooks;
         private readonly KeyRemapper _remapper;
+        private readonly Controller.KeyboardController _pad;
+        private readonly Controller.RawMouse _rawMouse;
         private readonly OverlayWindow _hud;
         private readonly OverlayOptionsViewModel _options = new(saveImmediately: true);
         private readonly DispatcherTimer _timer;
@@ -62,8 +64,9 @@ namespace Bloxstrap.Integrations
         private TimeSpan _nextFramerateLog = TimeSpan.FromSeconds(15);
         private bool _restarting;
 
+        /// <param name="hearsControllers">Roblox was started so that it listens to controllers.</param>
         /// <param name="getGame">The game/server this client is in, or null when not in a game.</param>
-        public OverlayController(int robloxProcessId, Func<ActivityData?> getGame)
+        public OverlayController(int robloxProcessId, bool hearsControllers, Func<ActivityData?> getGame)
         {
             _getGame = getGame;
 
@@ -81,7 +84,10 @@ namespace Bloxstrap.Integrations
             _liveLimit = new LiveFpsLimiter(robloxProcessId, () => _frameRate.Running ? _frameRate.GetFrameRate() : null);
 
             _remapper = new KeyRemapper(IsRobloxFocusedThreadSafe);
-            _hooks = new InputHooks { ShouldCountClicks = IsRobloxFocused, Intercept = _remapper.Intercept, KeepKey = KeepsKey };
+            _pad = new Controller.KeyboardController(IsRobloxFocusedThreadSafe, () => Controller.KeyboardController.IsAnotherRobloxInFront(robloxProcessId), () => _antiAfk?.NoteActivity()) { NeedsRestart = !hearsControllers };
+            _pad.FrameRate = () => _frameRate.Running ? _frameRate.GetFrameRate() : 0;
+            _rawMouse = new Controller.RawMouse(_pad.AddMouse, () => _pad.HasMouse);
+            _hooks = new InputHooks { ShouldCountClicks = IsRobloxFocused, Intercept = InterceptInput, KeepKey = KeepsKey };
             _hooks.KeyPressed += OnKeyPressed;
             _hooks.KeyReleased += OnKeyReleased;
 
@@ -100,6 +106,9 @@ namespace Bloxstrap.Integrations
             {
                 if (!input.Injected && IsRobloxFocusedThreadSafe())
                     _antiAfk.NoteActivity();
+
+                if (input.Kind == Models.Macros.MacroStepKind.MouseMove)
+                    _pad.NoteMouseMove();
             };
 
             // smart macros get their own player so they don't fight with F7 playback
@@ -130,6 +139,8 @@ namespace Bloxstrap.Integrations
                 CloseMenu(refocusRoblox: false);
                 Process.Start(Paths.Process, $"-servers {_getGame()?.PlaceId ?? 0}");
             };
+
+            _options.Controller.Changed += (_, _) => Guard(() => UpdateController(IsRobloxFocused()));
 
             _options.Changed += (_, _) =>
             {
@@ -279,10 +290,12 @@ namespace Bloxstrap.Integrations
 
             _lastForeground = foreground;
 
-            if (look == ShaderLook.None)
-                _shaderFailed = false; // picking one again gives it another go
+            bool makeFrames = App.Settings.Prop.Overlay.MakeFrames;
 
-            if (look == ShaderLook.None || !_playingHere || _shaderFailed || window == IntPtr.Zero || !Shaders.ShaderOverlay.Supported)
+            if (look == ShaderLook.None && !makeFrames)
+                _shaderFailed = false; // turning it on again gives it another go
+
+            if (look == ShaderLook.None && !makeFrames || !_playingHere || _shaderFailed || window == IntPtr.Zero || !Shaders.ShaderOverlay.Supported)
             {
                 StopShader();
                 return;
@@ -291,7 +304,7 @@ namespace Bloxstrap.Integrations
             if (_shader is null || _shaderWindow != window)
             {
                 StopShader();
-                _shader = new Shaders.ShaderOverlay(window, look);
+                _shader = new Shaders.ShaderOverlay(window, look, makeFrames);
                 _shader.Failed += message => Application.Current.Dispatcher.BeginInvoke(() =>
                 {
                     _shaderFailed = true;
@@ -299,8 +312,14 @@ namespace Bloxstrap.Integrations
                 });
                 _shaderWindow = window;
             }
-            else if (_shader.Look != look)
-                _shader.Look = look;
+            else
+            {
+                if (_shader.Look != look)
+                    _shader.Look = look;
+
+                if (_shader.MakeFrames != makeFrames)
+                    _shader.MakeFrames = makeFrames;
+            }
 
             _shader.Slow = !focused;
             _shader.HiddenFromCapture = _macroIsLooking || _smartRunner.Running || Shaders.ShaderOverlay.CaptureWanted;
@@ -314,6 +333,26 @@ namespace Bloxstrap.Integrations
 
             if (shader is not null)
                 Task.Run(shader.Dispose); // waits for its thread, which the menu shouldn't
+        }
+
+        private string DescribeFrames()
+        {
+            if (!App.Settings.Prop.Overlay.MakeFrames)
+                return "";
+
+            if (_shaderFailed)
+                return "It doesn't work on this PC right now.";
+
+            if (_shader?.Frames is not { Real: > 0 } frames)
+                return "Waiting for Roblox to draw something.";
+
+            if (frames.Working)
+                return $"Working: Roblox makes {frames.Real:0} FPS, you see {frames.Shown:0}."
+                    + (frames.Before - frames.Real > Math.Max(4, frames.Before * .08) ? $" Without it Roblox made about {frames.Before:0}, so it takes a few real ones here." : "");
+
+            return frames.Real < 20
+                ? $"Roblox only makes {frames.Real:0} FPS right now. That's too few to fill in."
+                : $"Nothing to add right now: Roblox is already about as fast as your {frames.Screen:0} Hz screen. It starts by itself under {frames.Screen * .8:0} FPS, or set the FPS cap to 60 to try it.";
         }
 
         private static bool IsRobloxWindow(IntPtr window)
@@ -438,6 +477,7 @@ namespace Bloxstrap.Integrations
             // macro status always shows while a macro is recording/playing, even with the counters switched off
             _hud.SetCountersVisible(settings.Enabled);
             UpdateMacroStatus();
+            UpdateController(robloxFocused);
             UpdateShader();
 
             KeepMenuInPlace(robloxFocused);
@@ -449,7 +489,7 @@ namespace Bloxstrap.Integrations
             UpdateToast(robloxFocused);
 
             // the full menu covers the corners too, so the counters only stay up next to it while they're being set up
-            bool show = (settings.Enabled || macroActive) && (robloxFocused || (IsMenuFocused() && _menu!.ShowsCounters)) && TryGetRobloxClientRect(out _, out _);
+            bool show = (settings.Enabled || macroActive || _pad.Enabled) && (robloxFocused || (IsMenuFocused() && _menu!.ShowsCounters)) && TryGetRobloxClientRect(out _, out _);
 
             if (!show)
             {
@@ -485,12 +525,15 @@ namespace Bloxstrap.Integrations
             if (_frameRate.Running && now - _lastSampleTime >= TimeSpan.FromMilliseconds(500))
             {
                 double fps = _frameRate.GetFrameRate();
-                _hud.SetFramerate(fps);
+                if (_shader is not null)
+                    _shader.RobloxRate = fps;
+
+                _hud.SetFramerate(fps, _shader?.Frames is { Working: true } frames ? frames.Shown : null);
 
                 // a periodic line in the log makes frame rate / cap problems diagnosable after the fact
                 if (now >= _nextFramerateLog)
                 {
-                    App.Logger.WriteLine(LOG_IDENT, $"FPS {fps:0} (Roblox cap {RobloxUserSettings.ReadFramerateCap()?.ToString() ?? "?"}; per swapchain: {_frameRate.DescribeSwapChains()})");
+                    App.Logger.WriteLine(LOG_IDENT, $"FPS {fps:0}{(_shader?.Frames is { Working: true } made ? $" -> {made.Shown:0}" : "")} (Roblox cap {RobloxUserSettings.ReadFramerateCap()?.ToString() ?? "?"}; per swapchain: {_frameRate.DescribeSwapChains()})");
                     _nextFramerateLog = now + TimeSpan.FromSeconds(15);
                 }
 
@@ -498,6 +541,7 @@ namespace Bloxstrap.Integrations
             }
 
             _options.LiveLimitStatus = _liveLimit.Status;
+            _options.FramesStatus = DescribeFrames();
 
             if (settings.ShowClicksPerSecond)
             {
@@ -614,6 +658,13 @@ namespace Bloxstrap.Integrations
                     App.Logger.WriteException(LOG_IDENT, ex);
                 }
 
+                return;
+            }
+
+            if (virtualKey == Controller.KeyboardController.PauseKey && IsPauseKey())
+            {
+                _pad.TogglePause();
+                Guard(() => UpdateController(true));
                 return;
             }
 
@@ -775,6 +826,53 @@ namespace Bloxstrap.Integrations
                 _hud.SetMacroStatus(null);
         }
 
+        /// <summary>A key that belongs to the controller isn't remapped as well.</summary>
+        private bool InterceptInput(InputHooks.RawInputEvent input) => _pad.Intercept(input, _hooks.IsKeyDown) || _remapper.Intercept(input);
+
+        private bool _padWasFocused;
+        private CursorCover? _cursorCover;
+
+        private void UpdateController(bool robloxFocused)
+        {
+            var game = _getGame();
+            _pad.Refresh(game is not null || !App.Settings.Prop.EnableActivityTracking, // without tracking there's no telling
+                App.Settings.Prop.Gameplay.KeyboardController.For(game?.UniverseId ?? 0));
+            _options.Controller.SetGame(game?.UniverseId ?? 0, game?.RootActivity?.PlaceId ?? game?.PlaceId ?? 0, game?.UniverseDetails?.Data.Name ?? "");
+
+            _pad.SetMenuOpen(_menu is { IsVisible: true });
+
+            // the release of a key can get lost while another window is in front
+            if (_padWasFocused && !robloxFocused)
+                _pad.LetGo();
+
+            _padWasFocused = robloxFocused;
+
+            bool hasMouse = _pad.HasMouse;
+
+            if (hasMouse && TryGetRobloxClientRect(out var client, out _))
+            {
+                int x = (client.Left + client.Right) / 2, y = (client.Top + client.Bottom) / 2;
+                (_cursorCover ??= new CursorCover()).ShowAt(x, y);
+            }
+            else if (_cursorCover is { IsVisible: true })
+            {
+                _cursorCover.Hide();
+            }
+
+            _rawMouse.On = hasMouse;
+
+            string? status = !_pad.Enabled ? null
+                : _pad.NeedsRestart ? "rejoin first, see the menu"
+                : _pad.Problem is not null ? "not working, see the menu"
+                : _pad.Paused ? "paused  ·  F2 to go on"
+                : _pad.Connected ? (hasMouse ? "on  ·  F2 for your mouse and to type" : "on  ·  F2 to type") : "starts in a game";
+
+            _hud.SetControllerStatus(status, _pad.Connected && !_pad.Paused);
+            _options.Controller.Working = !_pad.Enabled ? ""
+                : _pad.NeedsRestart ? "Roblox has to start again before it listens to a controller. Press \"Rejoin this server\" on the Server page."
+                : _pad.Problem ?? (_pad.Paused ? "Paused. Press F2 to go on." : !_pad.Connected ? "It starts when you join a game." : _pad.HasMouse ? "On, with the mouse. Press F2 in the game to get your mouse and keyboard back." : "On. Press F2 in the game to pause it, so you can type. If your keys do nothing, press F2 and rejoin.");
+        }
+
         /// <summary>Puts the current game on (or takes it off) the Discord hidden list. Every window picks it up.</summary>
         private void ToggleDiscordHidden()
         {
@@ -893,7 +991,10 @@ namespace Bloxstrap.Integrations
 
         /// <summary>Roblox doesn't get to see the menu key: Right Shift would flip shift lock every time the menu opens.</summary>
         private bool KeepsKey(int virtualKey) =>
-            virtualKey == (int)App.Settings.Prop.Overlay.MenuKey && (IsRobloxFocused() || IsMenuFocused());
+            virtualKey == (int)App.Settings.Prop.Overlay.MenuKey && (IsRobloxFocused() || IsMenuFocused())
+            || virtualKey == Controller.KeyboardController.PauseKey && IsPauseKey();
+
+        private bool IsPauseKey() => _pad.Enabled && IsRobloxFocused();
 
         private OverlayMenuWindow GetMenu()
         {
@@ -936,7 +1037,24 @@ namespace Bloxstrap.Integrations
             SetForegroundWindow(menu.Handle);
 
             if (GetForegroundWindow() != menu.Handle)
+                TakeFocus(menu.Handle);
+
+            if (GetForegroundWindow() != menu.Handle)
                 App.Logger.WriteLine(LOG_IDENT, "Windows didn't give the menu the focus");
+
+            Guard(() => UpdateController(robloxFocused: false)); // gives the mouse back right away
+        }
+
+        /// <summary>Windows sometimes says no to a program that wants to come to the front. Not if it's working together with the one that is.</summary>
+        private static void TakeFocus(IntPtr window)
+        {
+            int front = GetWindowThreadProcessId(GetForegroundWindow(), out int _), own = GetCurrentThreadId();
+
+            if (front == 0 || front == own || !AttachThreadInput(own, front, true))
+                return;
+
+            try { SetForegroundWindow(window); }
+            finally { AttachThreadInput(own, front, false); }
         }
 
         private void OpenMenu()
@@ -989,6 +1107,8 @@ namespace Bloxstrap.Integrations
                 if (window != IntPtr.Zero)
                     SetForegroundWindow(window);
             }
+
+            Guard(() => UpdateController(IsRobloxFocused()));
         }
 
         /// <summary>Follows Roblox when it's moved or resized, and gets out of the way if another program came up.</summary>
@@ -1444,6 +1564,7 @@ namespace Bloxstrap.Integrations
             try { _smartRunner.Stop(); } catch (Exception ex) { App.Logger.WriteException(LOG_IDENT, ex); }
             try { _player.Stop(); } catch (Exception ex) { App.Logger.WriteException(LOG_IDENT, ex); }
 
+            try { _pad.Dispose(); } catch (Exception ex) { App.Logger.WriteException(LOG_IDENT, ex); }
             try { _shader?.Dispose(); } catch (Exception ex) { App.Logger.WriteException(LOG_IDENT, ex); }
 
             void Cleanup()
@@ -1451,6 +1572,8 @@ namespace Bloxstrap.Integrations
                 _timer.Stop();
                 _macroWatcher?.Dispose();
                 _hooks.Dispose();
+                _rawMouse.Dispose();
+                _cursorCover?.Close();
                 _holdTimer.Stop();
                 _prepareTimer.Stop();
                 _leaving?.Cancel();
@@ -1480,6 +1603,8 @@ namespace Bloxstrap.Integrations
         }
 
         #region Native
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(int thread, int to, bool attach);
+        [DllImport("kernel32.dll")] private static extern int GetCurrentThreadId();
         private static readonly IntPtr HWND_TOPMOST = new(-1);
         private static readonly IntPtr HWND_NOTOPMOST = new(-2);
         private const uint SWP_NOSIZE = 0x0001;

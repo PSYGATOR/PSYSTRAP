@@ -1,0 +1,114 @@
+<UserControl x:Class="Bloxstrap.UI.Elements.Overlay.ControllerOptionsControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:controls="clr-namespace:Bloxstrap.UI.Elements.Controls"
+             xmlns:vm="clr-namespace:Bloxstrap.UI.ViewModels.Overlay"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance vm:ControllerOptionsViewModel}"
+             d:DesignWidth="660"
+             x:Name="Root">
+    <!-- PSYstrap: keyboard as a controller, on the Settings "Gameplay" page and in the in-game menu -->
+    <UserControl.Resources>
+        <!-- one controller button: its name, and the key in a box -->
+        <Style x:Key="KeyButton" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Margin" Value="0,0,12,7" />
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource DefaultControlFocusVisualStyle}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <controls:SketchBorder x:Name="Box" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource PsyCardStrokeBrush}"
+                                               BorderThickness="{DynamicResource PsyCardStrokeThickness}" Roughness="{DynamicResource PsySketchRoughness}" CornerRadius="8" Padding="13,6,11,6">
+                            <DockPanel>
+                                <TextBlock x:Name="KeyText" DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding Text, Mode=OneWay}" FontFamily="{DynamicResource PsyMarkerFont}" FontSize="16" Foreground="{DynamicResource PsyCardTitleBrush}" />
+                                <TextBlock VerticalAlignment="Center" Margin="0,0,10,0" Text="{Binding Name, Mode=OneTime}" FontSize="15" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+                            </DockPanel>
+                        </controls:SketchBorder>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#3CF02A" />
+                            </Trigger>
+                            <DataTrigger Binding="{Binding Listening, Mode=OneWay}" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#E9B632" />
+                                <Setter TargetName="KeyText" Property="Foreground" Value="#E9B632" />
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel>
+        <!-- settings window: whose setup -->
+        <controls:OptionControl Header="Setup for" Visibility="{Binding SettingsVisibility, Mode=OneTime}"
+            Description="What's below is for every game, or for a game with its own setup. You make one of those in the game: open the PSYstrap menu there and go to Controller.">
+            <StackPanel Orientation="Horizontal">
+                <ui:Button Margin="0,0,8,0" Icon="Delete24" Appearance="Transparent" ToolTip="Delete this setup" AutomationProperties.Name="Delete this setup" IsEnabled="{Binding CanDelete, Mode=OneWay}" Command="{Binding DeleteCommand, Mode=OneTime}" />
+                <ComboBox Width="220" Padding="10,5,10,5" ItemsSource="{Binding Setups, Mode=OneTime}" DisplayMemberPath="Name" SelectedItem="{Binding Selected, Mode=TwoWay}" AutomationProperties.Name="Setup for" />
+            </StackPanel>
+        </controls:OptionControl>
+
+        <controls:OptionControl Header="Keyboard as a controller"
+            Description="Roblox thinks you're on an Xbox controller while you play with your keys. For games that only take a controller. F2 pauses it in the game, so you can type.">
+            <ui:ToggleSwitch IsChecked="{Binding Enabled, Mode=TwoWay}" IsEnabled="{Binding Available, Mode=OneWay}" AutomationProperties.Name="Keyboard as a controller" />
+        </controls:OptionControl>
+
+        <TextBlock Margin="4,6,0,0" FontSize="15" TextWrapping="Wrap" Foreground="#F6E7A6" Text="{Binding Working, Mode=OneWay}" Visibility="{Binding WorkingVisibility, Mode=OneWay}" />
+
+        <!-- in the game: a setup for just this one -->
+        <controls:OptionControl Header="{Binding OwnSetupTitle, Mode=OneWay}" Description="{Binding OwnSetupDetail, Mode=OneWay}" Visibility="{Binding InGameVisibility, Mode=OneTime}">
+            <ui:ToggleSwitch IsChecked="{Binding OwnSetup, Mode=TwoWay}" IsEnabled="{Binding HasGame, Mode=OneWay}" AutomationProperties.Name="Own setup for this game" />
+        </controls:OptionControl>
+
+        <controls:OptionControl Header="Mouse moves the camera"
+            Description="Your mouse is the right stick. Left click is the right trigger, right click the left one. You don't have a cursor while it's on, F2 gives it back.">
+            <StackPanel Orientation="Horizontal">
+                <Slider Width="110" Margin="0,0,12,0" VerticalAlignment="Center" Minimum="1" Maximum="20" SmallChange="1" LargeChange="2" TickFrequency="1" IsSnapToTickEnabled="True" IsEnabled="{Binding Mouse, Mode=OneWay}"
+                        ToolTip="How fast it turns" AutomationProperties.Name="Camera speed" Value="{Binding MouseSpeed, Mode=TwoWay, Delay=400}" />
+                <ui:ToggleSwitch IsChecked="{Binding Mouse, Mode=TwoWay}" AutomationProperties.Name="Mouse moves the camera" />
+            </StackPanel>
+        </controls:OptionControl>
+
+        <TextBlock Margin="4,8,0,0" FontSize="14" TextWrapping="Wrap" Foreground="#E9B632"
+                   Text="Some games ban you for this. They call it device spoofing. Use it at your own risk. Leave the mouse off in shooters: some of them help controllers aim, and with a mouse that's cheating." />
+
+        <StackPanel Visibility="{Binding DriverVisibility, Mode=OneTime}" Margin="4,8,0,0">
+            <TextBlock FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                       Text="It needs the free ViGEmBus driver, and that isn't on this PC. The people who made it don't update it anymore, but it still works. Install it, then open PSYstrap again." />
+            <ui:Button Margin="0,8,0,0" Icon="Open24" Content="Open the driver's download page" Command="{Binding GetDriverCommand, Mode=OneTime}" />
+        </StackPanel>
+
+        <!-- keys -->
+        <DockPanel Margin="2,18,12,4">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding CopyVisibility, Mode=OneWay}">
+                <TextBlock VerticalAlignment="Center" Margin="0,0,8,0" FontSize="14" Text="Copy from" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+                <ComboBox Width="170" Padding="10,4,10,4" ItemsSource="{Binding CopyChoices, Mode=OneTime}" DisplayMemberPath="Name" SelectedItem="{Binding CopySource, Mode=TwoWay}" AutomationProperties.Name="Copy the setup from" />
+            </StackPanel>
+            <TextBlock Text="Keys" FontFamily="{DynamicResource PsyMarkerFont}" FontSize="20" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        </DockPanel>
+        <TextBlock Margin="4,0,0,8" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding Hint, Mode=OneWay}" />
+
+        <ItemsControl ItemsSource="{Binding Rows, Mode=OneTime}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Columns="2" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button Style="{StaticResource KeyButton}" Command="{Binding DataContext.ListenCommand, ElementName=Root}" CommandParameter="{Binding}" MouseRightButtonUp="Key_RightClick" AutomationProperties.Name="{Binding Label, Mode=OneWay}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <DockPanel Margin="2,4,12,0">
+            <ui:Button DockPanel.Dock="Left" Icon="ArrowReset24" Content="Put the normal keys back" Command="{Binding ResetCommand, Mode=OneTime}" />
+            <TextBlock x:Name="StatusText" Margin="14,0,0,0" VerticalAlignment="Center" FontSize="14" TextWrapping="Wrap" Text="{Binding Status, Mode=OneWay}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+        </DockPanel>
+    </StackPanel>
+</UserControl>

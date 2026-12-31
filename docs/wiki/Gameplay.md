@@ -73,6 +73,63 @@ Key names are the normal ones: letters, numbers `0`-`9`, `F1`-`F12`, `Space`, `L
 
 Each key or button can only have one remap. Adding a new one for the same key replaces the old one.
 
+## Keyboard as a controller
+
+Some games only take a controller, or work better with one. With this on, Roblox thinks an Xbox controller is plugged in, and you play it with your keyboard.
+
+**Some games ban you for this.** They call it device spoofing. Use it at your own risk. PSYstrap can't tell you which games mind.
+
+Turn it on here or in the in-game menu under Controller. If Roblox is already open, press "Rejoin this server" after turning it on. Roblox has a bug where it often ignores controllers until it's closed. PSYstrap gets around that by opening Roblox's home page first and joining from there, so you see that page for a few seconds. You join as the account that's signed in to Roblox. Saved accounts opened from PSYstrap can't go that way, so there it only works about half the time. If your keys do nothing, press F2 and rejoin. The controller shows up right after you join a game. There's a "PAD" line with your counters that tells you if it's on.
+
+**Press F2 to pause it.** While it's on, W, A, S, D and the other keys belong to the controller, so you can't type in the chat. F2 gives you your keyboard back, and F2 again turns the controller on.
+
+### Change the keys
+
+Open the PSYstrap menu in the game and go to **Controller**. Click a button, then press the key you want for it. It works right away. Esc keeps the old key, and a right click takes the key off. If another button already had that key, it loses it.
+
+You can do the same here in Settings.
+
+These are the normal keys. "Put the normal keys back" brings them back.
+
+| Key | Controller |
+|---|---|
+| W A S D | left stick (walk) |
+| Arrow keys | right stick (camera). Tap for a small turn, hold to turn faster |
+| Space | A (jump) |
+| E | X (use) |
+| C, R | B, Y |
+| Q, F | left and right bumper |
+| X, Right Ctrl | left and right trigger |
+| Left Shift, V | left and right stick press |
+| 1 2 3 4 | D-pad up, right, down, left |
+| Tab, B | Menu and View button |
+
+### A setup for each game
+
+In a game, turn on **Own setup** on the Controller page. From then on that game has its own keys, its own mouse switch and speed, and its own on/off switch. It comes back by itself every time you join. All other games keep using the normal setup.
+
+- To use the controller in only one game, turn it on in that game's own setup and leave it off for every other game.
+- **Copy from** takes over the setup of another game.
+- Turning Own setup off goes back to the normal one, but keeps what you saved.
+- In Settings, **Setup for** lets you change or delete the one of any game.
+
+### Use the mouse for the camera
+
+Turn on **Mouse moves the camera** if you don't want to look around with the arrow keys. Your mouse is then the right stick, left click is the right trigger and right click is the left trigger. The slider sets how fast it turns. In the middle it turns about as much as your mouse normally does.
+
+You don't have a cursor while it's on. Press F2 to get it back, for example to click a menu. A controller stick can't turn faster than 240 degrees a second, so a fast flick takes a moment to catch up, and a really big one won't turn as far as you're used to.
+
+**Leave this off in shooters.** Roblox itself has no aim assist, but some shooters add it for controller players. With a mouse on top that's cheating, and it's what games ban for.
+
+### Good to know
+
+- **It needs a driver called ViGEmBus.** It's free and lots of controller programs use it, so you may have it already. If not, there's a button that opens its download page. The people who made it don't update it anymore, but it still works.
+- If the mouse option is off, leave your mouse alone while you play. If you move it, Roblox switches back to mouse and keyboard until you walk or turn again.
+- With several windows open, only the one you're playing gets the controller.
+- If a key also has a remap, the controller goes first.
+- Macros you record don't see the keys that go to the controller. Pause it first.
+- A game can still check in other ways if you have a keyboard, so it may not work everywhere.
+
 ## Game profiles
 
 Give one game its own FPS cap or potato mode. For example potato mode on for an AFK game, and 240 FPS for a game you actually play.

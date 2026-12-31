@@ -89,6 +89,12 @@
         <controls:SketchBorder x:Name="MacroWidget" Style="{StaticResource Pill}" Visibility="Collapsed">
             <TextBlock x:Name="MacroText" Style="{StaticResource Value}" FontSize="15" Text="" />
         </controls:SketchBorder>
+        <controls:SketchBorder x:Name="ControllerWidget" Style="{StaticResource Pill}" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Style="{StaticResource Label}" Text="PAD" />
+                <TextBlock x:Name="ControllerText" Style="{StaticResource Value}" FontSize="15" Text="" />
+            </StackPanel>
+        </controls:SketchBorder>
         <controls:SketchBorder x:Name="MenuHint" Style="{StaticResource Pill}" Background="#C00A170E" BorderBrush="#E9B632">
             <TextBlock x:Name="MenuHintText" Style="{StaticResource Label}" Margin="0,1,0,0" Foreground="#F6E7A6" Text="Insert: PSYstrap menu" />
         </controls:SketchBorder>

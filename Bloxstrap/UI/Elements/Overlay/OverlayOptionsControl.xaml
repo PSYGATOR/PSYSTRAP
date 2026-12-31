@@ -104,6 +104,14 @@
         </controls:OptionControl>
         <TextBlock Margin="2,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}" Text="{Binding RobloxFramerateCapText, Mode=OneWay}" />
 
+        <!-- frame generator: made frames between the real ones -->
+        <controls:OptionControl Header="Frame generator"
+            Description="Draws extra frames between the real ones, so 60 FPS looks like 144 on a 144 Hz screen. Only does something when Roblox is slower than your screen. What you see is about 30 ms late at 60 FPS, so leave it off for games where every click counts.">
+            <ui:ToggleSwitch IsChecked="{Binding MakeFrames, Mode=TwoWay}" IsEnabled="{Binding ShadersSupported, Mode=OneTime}" AutomationProperties.Name="Frame generator" />
+        </controls:OptionControl>
+        <TextBlock Margin="2,6,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                   Text="Nothing is put into the game, it works on a copy of the picture like the shaders do. Roblox hasn't said if they're fine with this kind, so use it at your own risk. It uses your graphics card, so it won't help if that's already maxed out." />
+
         <!-- live FPS limit: changes while Roblox runs, no restart -->
         <controls:OptionControl Header="Live FPS limit"
             Description="Experimental. Changes Roblox's frame rate while it's running, no restart. It can only go lower than the frame rate cap above, so set that high if you want room.">

@@ -155,6 +155,8 @@ namespace Bloxstrap.UI.ViewModels.Settings
         }
         #endregion
 
+        public Overlay.ControllerOptionsViewModel Controller { get; } = new(inGame: false);
+
         #region Game profiles
         public class ProfileRow : NotifyPropertyChangedViewModel
         {

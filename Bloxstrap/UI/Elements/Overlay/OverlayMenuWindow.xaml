@@ -234,6 +234,7 @@
                     <RadioButton Style="{StaticResource Section}" Content="Alts" Tag="Alts" Checked="Section_Checked" GotKeyboardFocus="Section_Focused" Margin="0,0,0,8" />
                     <RadioButton Style="{StaticResource Section}" Content="Speed" Tag="Speed" Checked="Section_Checked" GotKeyboardFocus="Section_Focused" Margin="0,0,0,8" />
                     <RadioButton Style="{StaticResource Section}" Content="Macros" Tag="Macros" Checked="Section_Checked" GotKeyboardFocus="Section_Focused" Margin="0,0,0,8" />
+                    <RadioButton Style="{StaticResource Section}" Content="Controller" Tag="Controller" Checked="Section_Checked" GotKeyboardFocus="Section_Focused" Margin="0,0,0,8" />
                     <RadioButton Style="{StaticResource Section}" Content="Counters" Tag="Counters" Checked="Section_Checked" GotKeyboardFocus="Section_Focused" />
                 </StackPanel>
 
@@ -308,6 +309,11 @@
                             </StackPanel>
                         </controls:OptionControl>
 
+                        <controls:OptionControl Margin="0,0,12,0" Header="Frame generator" Description="Draws extra frames between the real ones, so it looks smoother. Clicks and turning feel a tiny bit later.">
+                            <ui:ToggleSwitch IsChecked="{Binding MakeFrames, Mode=TwoWay}" IsEnabled="{Binding ShadersSupported, Mode=OneTime}" AutomationProperties.Name="Frame generator" />
+                        </controls:OptionControl>
+                        <TextBlock Style="{StaticResource Status}" Margin="4,6,12,6" Text="{Binding FramesStatus, Mode=OneWay}" />
+
                         <controls:OptionControl Margin="0,0,12,0" Header="Potato mode" Description="Lowest graphics there is. Starts the next time Roblox opens.">
                             <ui:ToggleSwitch IsChecked="{Binding PotatoMode, Mode=TwoWay}" AutomationProperties.Name="Potato mode" />
                         </controls:OptionControl>
@@ -330,6 +336,11 @@
                     <!-- Macros -->
                     <StackPanel x:Name="MacrosPage" Visibility="Collapsed">
                         <overlay:MacroOptionsControl Margin="0,-10,12,0" />
+                    </StackPanel>
+
+                    <!-- Controller -->
+                    <StackPanel x:Name="ControllerPage" Visibility="Collapsed">
+                        <overlay:ControllerOptionsControl Margin="0,-10,0,0" DataContext="{Binding Controller, Mode=OneTime}" />
                     </StackPanel>
 
                     <!-- Counters -->

@@ -114,6 +114,16 @@ namespace Bloxstrap.Integrations
             return Macros.SmartMacroRunner.ParseKey(name) is int vk ? new InputId(false, vk) : null;
         }
 
+        /// <summary>How a key is called on the keyboard: "OemComma" is just a comma.</summary>
+        public static string DisplayName(string name) => name switch
+        {
+            "Return" => "Enter", "Back" => "Backspace", "Capital" => "CapsLock", "Next" => "PageDown", "Prior" => "PageUp",
+            "LeftCtrl" => "Left Ctrl", "RightCtrl" => "Right Ctrl", "LeftShift" => "Left Shift", "RightShift" => "Right Shift",
+            "Up" => "Arrow up", "Down" => "Arrow down", "Left" => "Arrow left", "Right" => "Arrow right",
+            _ when name.StartsWith("Oem") && Parse(name) is { IsMouse: false } key && MapVirtualKeyW((uint)key.Code, 2) is > 32 and < 0x8000 and var letter => ((char)letter).ToString(),
+            _ => name
+        };
+
         /// <summary>Name for a key the user just pressed, in the form <see cref="Parse"/> reads.</summary>
         public static string NameOf(Key key) => key switch
         {

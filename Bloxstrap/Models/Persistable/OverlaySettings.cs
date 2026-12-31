@@ -15,6 +15,9 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>The shader drawn over Roblox.</summary>
         public ShaderLook Shader { get; set; } = ShaderLook.None;
 
+        /// <summary>Draws extra frames between the real ones, up to what the screen can show.</summary>
+        public bool MakeFrames { get; set; } = false;
+
         public OverlayCorner Corner { get; set; } = OverlayCorner.BottomLeft;
 
         public bool ShowFramerate { get; set; } = true;

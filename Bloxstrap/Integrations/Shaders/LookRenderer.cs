@@ -30,6 +30,11 @@ namespace Bloxstrap.Integrations.Shaders
         private readonly ID3D11ShaderResourceView?[] _smallView = new ID3D11ShaderResourceView?[2];
         private int _width, _height;
 
+        // even smaller ones for looks with light: where it glows, what colour the light around is, one for in between, and light rays
+        private readonly ID3D11Texture2D?[] _light = new ID3D11Texture2D?[4];
+        private readonly ID3D11RenderTargetView?[] _lightTarget = new ID3D11RenderTargetView?[4];
+        private readonly ID3D11ShaderResourceView?[] _lightView = new ID3D11ShaderResourceView?[4];
+
         // a tiny copy of the picture for SceneGuess, and one it can read
         private readonly SceneGuess _guess = new();
         private readonly ID3D11Buffer _guessed;
@@ -59,7 +64,17 @@ namespace Bloxstrap.Integrations.Shaders
         };
 
         /// <summary>Looks that need to know where the ground and the sky are.</summary>
-        private static bool NeedsGuess(ShaderLook look) => look is ShaderLook.Reflective;
+        private static bool NeedsGuess(ShaderLook look) => look is ShaderLook.Reflective or ShaderLook.Rtx;
+
+        private static bool NeedsLight(ShaderLook look) => look is ShaderLook.Rtx;
+
+        /// <summary>From is one of the light pictures, or -1 for the game itself.</summary>
+        private static readonly (string Name, int From, int To)[] LightPasses =
+        {
+            ("Glow", -1, 0), ("NearAcross", 0, 1), ("NearDown", 1, 0), ("SpreadAcross", 0, 1), ("SpreadDown", 1, 0),
+            ("Around", -1, 1), ("NearAcross", 1, 2), ("NearDown", 2, 1), ("FarAcross", 1, 2), ("FarDown", 2, 1),
+            ("Shine", -1, 3), ("RaysFar", 3, 2), ("RaysNear", 2, 3)
+        };
 
         private ID3D11PixelShader Shader(string name)
         {
@@ -79,6 +94,10 @@ namespace Bloxstrap.Integrations.Shaders
 
             if (NeedsGuess(look))
                 Shader("Tiny");
+
+            if (NeedsLight(look))
+                foreach (var pass in LightPasses)
+                    Shader(pass.Name);
         }
 
         private void Resize(int width, int height)
@@ -89,11 +108,15 @@ namespace Bloxstrap.Integrations.Shaders
             FreeSmall();
 
             for (int i = 0; i < 2; i++)
+                (_small[i], _smallTarget[i], _smallView[i]) = Make(4);
+
+            for (int i = 0; i < 4; i++)
+                (_light[i], _lightTarget[i], _lightView[i]) = Make(8);
+
+            (ID3D11Texture2D, ID3D11RenderTargetView, ID3D11ShaderResourceView) Make(int smaller)
             {
-                var texture = _device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, Math.Max(1, width / 4), Math.Max(1, height / 4), 1, 1, BindFlags.RenderTarget | BindFlags.ShaderResource));
-                _small[i] = texture;
-                _smallTarget[i] = _device.CreateRenderTargetView(texture);
-                _smallView[i] = _device.CreateShaderResourceView(texture);
+                var texture = _device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, Math.Max(1, width / smaller), Math.Max(1, height / smaller), 1, 1, BindFlags.RenderTarget | BindFlags.ShaderResource));
+                return (texture, _device.CreateRenderTargetView(texture), _device.CreateShaderResourceView(texture));
             }
 
             (_width, _height) = (width, height);
@@ -122,15 +145,29 @@ namespace Bloxstrap.Integrations.Shaders
             var passes = ExtraPasses(look);
             ID3D11ShaderResourceView? helper = null;
 
-            if (passes.Length > 0)
-            {
+            if (passes.Length > 0 || NeedsLight(look))
                 Resize(width, height);
 
-                for (int i = 0; i < passes.Length; i++)
-                {
-                    Pass(passes[i], helper ?? source, null, _smallTarget[i % 2]!, Math.Max(1, width / 4), Math.Max(1, height / 4));
-                    helper = _smallView[i % 2];
-                }
+            for (int i = 0; i < passes.Length; i++)
+            {
+                Pass(passes[i], helper ?? source, null, _smallTarget[i % 2]!, Math.Max(1, width / 4), Math.Max(1, height / 4));
+                helper = _smallView[i % 2];
+            }
+
+            if (NeedsLight(look))
+            {
+                _context.PSUnsetShaderResource(2);
+                _context.PSUnsetShaderResource(3);
+                _context.PSUnsetShaderResource(4);
+
+                foreach (var (name, from, to) in LightPasses)
+                    Pass(name, from < 0 ? source : _lightView[from]!, null, _lightTarget[to]!, Math.Max(1, width / 8), Math.Max(1, height / 8));
+
+                // the last one is still being drawn on, and then it can't be read
+                _context.OMSetRenderTargets(target);
+                _context.PSSetShaderResource(2, _lightView[0]!);
+                _context.PSSetShaderResource(3, _lightView[1]!);
+                _context.PSSetShaderResource(4, _lightView[3]!);
             }
 
             Pass(look.ToString(), source, helper, target, width, height);
@@ -197,6 +234,13 @@ namespace Bloxstrap.Integrations.Shaders
                 _smallView[i]?.Dispose();
                 _smallTarget[i]?.Dispose();
                 _small[i]?.Dispose();
+            }
+
+            for (int i = 0; i < 4; i++)
+            {
+                _lightView[i]?.Dispose();
+                _lightTarget[i]?.Dispose();
+                _light[i]?.Dispose();
             }
 
             (_width, _height) = (0, 0);

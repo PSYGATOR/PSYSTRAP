@@ -10,6 +10,47 @@ namespace Bloxstrap.Models.Persistable
         public string To { get; set; } = "";
     }
 
+    /// <summary>How the keyboard pretends to be an Xbox controller.</summary>
+    public class ControllerSetup
+    {
+        public bool Enabled { get; set; } = false;
+
+        /// <summary>Only the changed ones, PadInput name to key name. Empty = no key.</summary>
+        public Dictionary<string, string> Keys { get; set; } = new();
+
+        /// <summary>The mouse is the camera stick, and its buttons are the triggers.</summary>
+        public bool Mouse { get; set; } = false;
+
+        /// <summary>1 to 20. 10 turns as fast as the mouse normally does.</summary>
+        public int MouseSpeed { get; set; } = 10;
+
+        public void CopyFrom(ControllerSetup other) =>
+            (Enabled, Keys, Mouse, MouseSpeed) = (other.Enabled, new Dictionary<string, string>(other.Keys), other.Mouse, other.MouseSpeed);
+    }
+
+    /// <summary>One game's own setup.</summary>
+    public class GameControllerSetup : ControllerSetup
+    {
+        public string Name { get; set; } = "";
+
+        /// <summary>The place you join it with, to know it from a launch link.</summary>
+        public long PlaceId { get; set; }
+
+        /// <summary>Off: the game uses the normal one, but this is kept.</summary>
+        public bool Use { get; set; } = true;
+    }
+
+    /// <summary>The setup for every game, and the games that have their own (by universe ID).</summary>
+    public class KeyboardControllerSettings : ControllerSetup
+    {
+        public Dictionary<long, GameControllerSetup> Games { get; set; } = new();
+
+        /// <summary>The one a game uses.</summary>
+        public ControllerSetup For(long universeId) => Games.TryGetValue(universeId, out var game) && game.Use ? game : this;
+
+        public ControllerSetup ForPlace(long placeId) => placeId != 0 && Games.Values.FirstOrDefault(g => g.Use && g.PlaceId == placeId) is { } game ? game : this;
+    }
+
     /// <summary>Settings applied when a specific game is launched. Null/0 = use the normal setting.</summary>
     public class GameProfile
     {
@@ -35,6 +76,8 @@ namespace Bloxstrap.Models.Persistable
         public bool MuteBackgroundWindows { get; set; } = true;
 
         public List<KeyRemap> Remaps { get; set; } = new();
+
+        public KeyboardControllerSettings KeyboardController { get; set; } = new();
 
         /// <summary>Per-game profiles, keyed by place ID.</summary>
         public Dictionary<long, GameProfile> GameProfiles { get; set; } = new();

@@ -93,7 +93,8 @@ namespace Bloxstrap.UI.ViewModels.Overlay
             new(ShaderLook.None, "No shader, just Roblox."),
             new(ShaderLook.HandDrawn, "The PSYstrap look: wobbly marker lines and scribbled shadows."),
             new(ShaderLook.Reflective, "Wet, shiny ground that mirrors whatever stands on it. It guesses where the ground is, so walls in the same colour can shine too."),
-            new(ShaderLook.Neon, "Everything goes dark and the edges glow. The heaviest one."),
+            new(ShaderLook.Rtx, "Warm sun, light rays, soft shadows and lamps that glow, like in the videos. It's guessed from the picture, not real ray tracing."),
+            new(ShaderLook.Neon, "Everything goes dark and the edges glow. One of the heaviest."),
             new(ShaderLook.Cinema, "Richer colours, sharper, and bright things glow."),
             new(ShaderLook.ComicBook, "Flat colours, thick ink and printed dots."),
             new(ShaderLook.Dream, "Soft pastel glow."),
@@ -127,6 +128,33 @@ namespace Bloxstrap.UI.ViewModels.Overlay
         private const string NotSupported = "This needs Windows 10 version 2004 or newer.";
 
         public string ShaderText => ShadersSupported ? PickedShader!.Detail : NotSupported;
+
+        #region Frame generator
+        public bool MakeFrames
+        {
+            get => Overlay.MakeFrames;
+            set { Overlay.MakeFrames = value; Commit(nameof(MakeFrames)); }
+        }
+
+        private string _framesStatus = "";
+
+        /// <summary>What the frame generator is doing right now (in-game menu only).</summary>
+        public string FramesStatus
+        {
+            get => _framesStatus;
+            set
+            {
+                if (value == _framesStatus)
+                    return;
+
+                _framesStatus = value;
+                OnPropertyChanged(nameof(FramesStatus));
+            }
+        }
+        #endregion
+
+        /// <summary>The Controller page (in-game menu only).</summary>
+        public ControllerOptionsViewModel Controller { get; } = new(inGame: true);
 
         public IEnumerable<OverlayMenuKey> MenuKeys { get; } = Enum.GetValues<OverlayMenuKey>();
 
@@ -592,6 +620,7 @@ namespace Bloxstrap.UI.ViewModels.Overlay
         {
             RefreshMacros();
             RefreshSmartMacros();
+            Controller.Refresh();
             OnPropertyChanged(String.Empty); // empty name = all properties changed
         }
 

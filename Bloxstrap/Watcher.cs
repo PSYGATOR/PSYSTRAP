@@ -148,7 +148,7 @@ namespace Bloxstrap
             // Always runs so the menu key works; "Show overlay" only hides the counters.
             try
             {
-                Overlay = new OverlayController(_watcherData.ProcessId, () =>
+                Overlay = new OverlayController(_watcherData.ProcessId, _watcherData.HearsControllers, () =>
                     ActivityWatcher is { InGame: true } activity ? activity.Data : null)
                 {
                     GetPlaytimeToday = () => Playtime?.TodayInCurrentGame()

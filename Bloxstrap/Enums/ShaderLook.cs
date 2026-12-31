@@ -29,6 +29,9 @@ namespace Bloxstrap.Enums
         Retro,
 
         [EnumName(StaticName = "Old handheld")]
-        OldHandheld
+        OldHandheld,
+
+        [EnumName(StaticName = "RTX")]
+        Rtx
     }
 }

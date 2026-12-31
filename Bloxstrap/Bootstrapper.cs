@@ -605,10 +605,12 @@ namespace Bloxstrap
                 return;
             }
 
+            bool throughHomePage = _launchMode == LaunchMode.Player && Integrations.Controller.KeyboardController.GoesThroughHomePage(_launchCommandLine);
+
             var startInfo = new ProcessStartInfo()
             {
                 FileName = Path.Combine(launchDirectory, Path.GetFileName(AppData.ExecutablePath)),
-                Arguments = _launchCommandLine,
+                Arguments = throughHomePage ? "" : _launchMode == LaunchMode.Player ? Integrations.Controller.KeyboardController.LaunchArguments(_launchCommandLine) : _launchCommandLine,
                 WorkingDirectory = launchDirectory
             };
 
@@ -690,10 +692,46 @@ namespace Bloxstrap
             if (IsStudioLaunch)
                 return;
 
-            StartWatcher(_appPid, logFileName, StartIntegrations());
+            StartWatcher(_appPid, logFileName, StartIntegrations(), _launchCommandLine);
+
+            if (throughHomePage)
+            {
+                WaitForHomePage(logFileName);
+
+                // the same exe path, so this one hands its link to the window that's already open and closes again
+                startInfo.Arguments = _launchCommandLine;
+                using var messenger = Process.Start(startInfo);
+                App.Logger.WriteLine(LOG_IDENT, "Sent Roblox into the game from its home page");
+            }
 
             // allow for window to show, since the log is created pretty far beforehand
             Thread.Sleep(1000);
+        }
+
+        /// <summary>PSYstrap: waits until Roblox's home page is open and has had a moment, going by its log.</summary>
+        private static void WaitForHomePage(string logFileName)
+        {
+            var waited = Stopwatch.StartNew();
+
+            while (waited.Elapsed < TimeSpan.FromSeconds(20))
+            {
+                try
+                {
+                    using var stream = new FileStream(logFileName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    using var reader = new StreamReader(stream);
+
+                    if (reader.ReadToEnd().Contains("setStage: (stage:LuaApp)"))
+                    {
+                        Thread.Sleep(2000);
+                        return;
+                    }
+                }
+                catch (IOException) { }
+
+                Thread.Sleep(200);
+            }
+
+            App.Logger.WriteLine("Bootstrapper::WaitForHomePage", "Didn't see the home page in the log, going on anyway");
         }
 
         /// <summary>
@@ -721,6 +759,8 @@ namespace Bloxstrap
             Directory.CreateDirectory(logDirectory);
             var oldLogs = Directory.GetFiles(logDirectory, "*.log").ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+            var linkOf = new Dictionary<int, string>();
+
             foreach (string link in links)
             {
                 if (_cancelTokenSource.IsCancellationRequested)
@@ -734,7 +774,7 @@ namespace Bloxstrap
                     var startInfo = new ProcessStartInfo
                     {
                         FileName = Path.Combine(directory, Path.GetFileName(AppData.ExecutablePath)),
-                        Arguments = link,
+                        Arguments = Integrations.Controller.KeyboardController.LaunchArguments(link),
                         WorkingDirectory = directory
                     };
 
@@ -746,6 +786,7 @@ namespace Bloxstrap
 
                     using var process = Process.Start(startInfo)!;
                     MultiInstance.RecordSlot(process.Id, directory);
+                    linkOf[process.Id] = link;
 
                     lock (_groupPids)
                         _groupPids.Add(process.Id);
@@ -779,7 +820,7 @@ namespace Bloxstrap
                     App.Logger.WriteLine(LOG_IDENT, $"PID {owner} writes to {Path.GetFileName(file)}");
 
                     // custom integrations are opened once, and close with the first window
-                    StartWatcher(owner, file, first ? StartIntegrations() : integrations);
+                    StartWatcher(owner, file, first ? StartIntegrations() : integrations, linkOf.GetValueOrDefault(owner, ""));
                     first = false;
                 }
 
@@ -843,7 +884,7 @@ namespace Bloxstrap
         /// PSYstrap: the watcher also hosts the in-game overlay/menu, so it always runs alongside Roblox. One per client
         /// (multi-instance runs several side by side).
         /// </summary>
-        private static void StartWatcher(int robloxPid, string logFileName, List<int> autoclosePids)
+        private static void StartWatcher(int robloxPid, string logFileName, List<int> autoclosePids, string launch)
         {
             using var ipl = new InterProcessLock($"Watcher-{robloxPid}", TimeSpan.FromSeconds(5));
 
@@ -851,7 +892,8 @@ namespace Bloxstrap
             {
                 ProcessId = robloxPid,
                 LogFile = logFileName,
-                AutoclosePids = autoclosePids
+                AutoclosePids = autoclosePids,
+                HearsControllers = Integrations.Controller.KeyboardController.HearsControllers(launch)
             };
 
             string watcherDataArg = Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(watcherData)));

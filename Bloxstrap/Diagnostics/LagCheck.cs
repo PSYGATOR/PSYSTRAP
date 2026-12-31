@@ -317,6 +317,13 @@ namespace Bloxstrap.Diagnostics
                         SaveSettings(settings => settings.Overlay.Shader = ShaderLook.None);
                         return Task.FromResult<string?>("Turned off. It goes away in a second.");
                     });
+            else if (gpu >= 85 && App.Settings.Prop.Overlay.MakeFrames)
+                yield return new Finding(FindingLevel.Problem, 83, "Your graphics card is maxed out, and the frame generator is on",
+                    "It uses the same graphics card as Roblox. When that's full, it takes real frames away to make fake ones.", "Turn it off", () =>
+                    {
+                        SaveSettings(settings => settings.Overlay.MakeFrames = false);
+                        return Task.FromResult<string?>("Turned off. It goes away in a second.");
+                    });
             else if (gpu >= 90)
                 yield return new Finding(FindingLevel.Problem, 78, "Your graphics card is maxed out",
                     App.Settings.Prop.PotatoMode ? "Potato mode is already on, so this game is just heavy. A smaller Roblox window helps too." : "Lower the graphics level in Roblox's settings (Esc), or let potato mode turn everything down.",

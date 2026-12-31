@@ -175,7 +175,7 @@ namespace Bloxstrap.UI.Elements.Overlay
             CommitTyping();
             string open = (string)((FrameworkElement)sender).Tag;
 
-            foreach (var (name, page) in new (string, FrameworkElement)[] { ("Server", ServerPage), ("Shaders", ShadersPage), ("Alts", AltsPage), ("Speed", SpeedPage), ("Macros", MacrosPage), ("Counters", CountersPage) })
+            foreach (var (name, page) in new (string, FrameworkElement)[] { ("Server", ServerPage), ("Shaders", ShadersPage), ("Alts", AltsPage), ("Speed", SpeedPage), ("Macros", MacrosPage), ("Controller", ControllerPage), ("Counters", CountersPage) })
                 page.Visibility = name == open ? Visibility.Visible : Visibility.Collapsed;
 
             Backdrop.Background = PageDim;

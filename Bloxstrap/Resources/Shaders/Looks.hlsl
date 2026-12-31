@@ -2,6 +2,9 @@
 // One pixel shader per ShaderLook. T is the captured window, B the helper picture made by the extra passes.
 Texture2D T : register(t0);
 Texture2D B : register(t1);
+Texture2D Near : register(t2); // RTX: glow, w: how bright it is around here
+Texture2D Wide : register(t3); // RTX: the colour of the light around here
+Texture2D Rays : register(t4); // RTX: light from the sky, w: how much shadow there is here
 SamplerState S : register(s0); // smooth
 SamplerState P : register(s1); // exact pixels
 
@@ -47,6 +50,7 @@ cbuffer G : register(b1)
     float4 skies[8];
     float4 low;         // sky colour by the horizon; w: how high the horizon is
     float4 high;        // sky colour further up; w: is there any sky
+    float4 sun;         // xy: where it is, z: can you see it, w: how bright the picture is
 };
 
 // the same colour in a bit more or less light hardly counts as different
@@ -228,6 +232,121 @@ float4 Reflective(V i) : SV_Target
 {
     float3 c = g(i.u);
     return wetGround(i, c, groundAt(c, i.u.y));
+}
+
+// ---- RTX ----
+// Not real ray tracing, there are no rays in a flat picture. It does what the RTX videos look like: warm sun and cooler
+// shade, light rays, lamps that glow, light that takes the colour of what's around, and soft shadows on the ground.
+float3 small(float2 u) { float3 c = 0; [unroll] for (int k = 0; k < 16; k++) c += g(u + px * (float2(k % 4, k / 4) - 1.5) * 2); return c / 16; }
+float skyLike(float3 c, float y) { return like(c, skies, .1, .22) * (1 - smoothstep(low.w - .09, low.w + .02, y)); }
+
+float toSun(float2 u) { return length((u - sun.xy) * float2(px.y / px.x, 1)); }
+
+// Bright letters: a lot darker on both sides. keep() also takes the edge next to something dark, and that leaves an outline.
+float letters(float2 u, float l)
+{
+    float thin = 0;
+    [unroll] for (int k = 0; k < 4; k++)
+    {
+        float2 d = float2(k == 1 ? 0 : 1, k == 0 ? 0 : k == 3 ? -1 : 1) * px * (k < 2 ? 5 : 3.6);
+        thin = max(thin, l - max(L(g(u + d)), L(g(u - d))));
+    }
+    return smoothstep(.45, .62, l) * smoothstep(.16, .3, thin);
+}
+
+// what glows: very bright or bright and colourful. w: how bright it is
+float4 Glow(V i) : SV_Target
+{
+    float3 c = small(i.u); float l = L(c), mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+    return float4(c * max(smoothstep(.78, 1, l), smoothstep(.45, .9, (mx - mn) * mx)) * (1 - skyLike(c, i.u.y) * .8), l);
+}
+// twice, small steps first: big steps alone leave a grid
+float4 NearAcross(V i) : SV_Target { return blur(i.u, float2(px.x * 9, 0)); }
+float4 NearDown(V i) : SV_Target { return blur(i.u, float2(0, px.y * 9)); }
+float4 SpreadAcross(V i) : SV_Target { return blur(i.u, float2(px.x * 20, 0)); }
+float4 SpreadDown(V i) : SV_Target { return blur(i.u, float2(0, px.y * 20)); }
+
+// the light that bounces off things; strong colours count for more. w: how much of it there is
+float4 Around(V i) : SV_Target
+{
+    float3 c = small(i.u); float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), w = .15 + mx * (mx - mn) * 1.6;
+    return float4(c * w, w);
+}
+float4 FarAcross(V i) : SV_Target { return blur(i.u, float2(px.x * 34, 0)); }
+float4 FarDown(V i) : SV_Target { return blur(i.u, float2(0, px.y * 34)); }
+
+// the light from the sky. w: something that isn't ground or sky, so it's in the way of the light
+float4 Shine(V i) : SV_Target
+{
+    float3 c = small(i.u); float sky = skyLike(c, i.u.y);
+    float floor_ = floorLike(c) * smoothstep(low.w - .012, low.w + .004, i.u.y);
+    float d = toSun(i.u), disc = sun.z * smoothstep(.8, .97, L(c)) * exp(-d * d * 60);
+    float3 light = c * sky * smoothstep(.25, .8, L(c)) * lerp(1, .35 + 1.2 * exp(-d * 4), sun.z) + disc * 3; // with a sun, most of it comes from there
+    return float4(light, (1 - floor_) * (1 - sky) * (1 - disc));
+}
+
+// Smears the sky away from the sun, which leaves rays where a tree or a house is in the way. The shadow goes the same way,
+// and only as far as it would on the ground there: short in the distance, longer up close.
+float4 rays(float2 u, float reach, float shade)
+{
+    float2 to = sun.xy - u; float4 c = 0; float w = 0;
+    float2 up = float2(clamp(to.x, -.6, .6) * 1.3, -1) * max(u.y - low.w, 0) * shade;
+    [unroll] for (int k = 0; k < 10; k++)
+    {
+        float a = k / 10.0, m = 1 - a * .75;
+        c.rgb += T.SampleLevel(S, u + to * a * reach, 0).rgb * m;
+        c.a += T.SampleLevel(S, u + up * a, 0).a * m;
+        w += m;
+    }
+    return c / w;
+}
+float4 RaysFar(V i) : SV_Target { return rays(i.u, .62, .26); }
+float4 RaysNear(V i) : SV_Target { return rays(i.u, .09, .05); }
+
+float4 Rtx(V i) : SV_Target
+{
+    float3 raw = g(i.u); float l = L(raw);
+    float4 near = Near.SampleLevel(S, i.u, 0), wide = Wide.SampleLevel(S, i.u, 0), ray = Rays.SampleLevel(S, i.u, 0);
+    float f = groundAt(raw, i.u.y), sky = skyLike(raw, i.u.y), day = high.w * smoothstep(.2, .55, L(low.rgb));
+
+    float dark = 1 - smoothstep(.16, .42, sun.w); // night and dim places, where lamps matter
+
+    float3 c = pow(raw, lerp(2.35, 1.9, dark)); // light adds up right this way
+    float open = 1 - smoothstep(.55, .85, near.w); // a white menu or wall shouldn't glow over its own text
+
+    // corners and gaps get darker, and small shapes stand out more
+    float below = near.w - l;
+    c *= 1 - .42 * smoothstep(.02, .3, below) * smoothstep(0, .1, l) * (1 - sky);
+    c *= 1 + clamp((l - near.w) * .8, -.12, .4) * (1 - sky);
+    float shadow = f * smoothstep(.1, .75, ray.a);
+    c *= 1 - lerp(.55, .72, day) * shadow; // soft shadow on the ground
+
+    // the sun is warm, and the shade gets its light from the blue sky
+    float blue = sky * smoothstep(0, .12, raw.b - raw.r); // only that: a grey wall can look just like a cloud
+    float lit = smoothstep(-.36, .2, l - near.w * .8) * smoothstep(.05, .5, lerp(l, near.w, .5)) * (1 - shadow);
+    float3 tone = lerp(float3(.72, .90, 1.24), float3(1.34, 1.06, .70), lit);
+    c *= lerp(1, tone, day * lerp(.3, .85, open) * (1 - blue * .85));
+
+    c *= 1 + .5 * sky * day * smoothstep(.4, .9, l); // bright clouds
+
+    // light takes the colour of what it bounced off
+    float3 bounce = wide.rgb / max(wide.w, .001);
+    c *= lerp(1, clamp(bounce / max(L(bounce), .05), .35, 2.2), .4 * (1 - blue));
+    c += wide.rgb * wide.rgb * lerp(.05, .22, dark) * (1 - l);
+
+    // lamps and signs light up what's next to them, and the sky shines past the edges of things
+    c += near.rgb * (.25 + c * 1.6) * lerp(.3, 1, open) * lerp(.4, 1.7, dark);
+    float3 beam = max(ray.rgb - .16, 0); beam = beam * beam / (1 + 3 * dot(beam, beam)); // or it's fog in front of a white wall
+    c += beam * float3(1.2, .98, .70) * (.8 * sun.z + .95 * day) * open * (1 - blue * .5);
+    float d = toSun(i.u), bare = max(sky, smoothstep(.8, .95, l));
+    c += float3(1.2, .95, .62) * sun.z * (1.6 * exp(-d * d * 110) * bare + .3 * exp(-d * 6.5) * lerp(.45, 1, bare));
+
+    // like film: deep shadows, bright parts that don't clip. Dark games get a bit more light
+    c *= 1.04 * clamp(pow(.34 / max(sun.w, .02), .45), .8, 1.7);
+    c = saturate(c * (2.51 * c + .03) / (c * (2.43 * c + .59) + .14));
+    c = sat(pow(saturate(c * 1.12), 1 / 2.1), 1.2 + .12 * blue);
+    float2 v = i.u - .5; c *= 1 - dot(v, v) * .6;
+    return float4(lerp(c, raw, letters(i.u, l) * .85), 1); // text stays readable
 }
 
 float4 HandDrawn(V i):SV_Target{

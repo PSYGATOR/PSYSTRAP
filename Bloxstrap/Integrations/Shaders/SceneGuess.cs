@@ -4,7 +4,7 @@ namespace Bloxstrap.Integrations.Shaders
 {
     /// <summary>
     /// PSYstrap: works out which colours are the ground and the sky, and where the horizon is, from a tiny copy of the
-    /// picture. Reflective needs that. It remembers what it saw and only changes its mind gradually: guessing
+    /// picture. Reflective and RTX need that. It remembers what it saw and only changes its mind gradually: guessing
     /// from scratch every frame makes reflections flicker.
     /// </summary>
     public sealed class SceneGuess
@@ -23,9 +23,14 @@ namespace Bloxstrap.Integrations.Shaders
         private bool _night;
         private Vector3 _low, _high, _tint;
         private float _tintLeft;
+        private Vector2 _sun = NoSun;
+        private float _sunny, _brightness;
 
-        /// <summary>For the shader: 8 ground colours and 8 sky colours (w: how sure), then the sky low down (w: horizon) and high up (w: is there any).</summary>
-        public Vector4[] Values { get; } = new Vector4[Colours * 2 + 2];
+        // without a sun in the picture, the light comes from somewhere above it
+        private static readonly Vector2 NoSun = new(.78f, -.3f);
+
+        /// <summary>For the shader: 8 ground colours and 8 sky colours (w: how sure), then the sky low down (w: horizon) and high up (w: is there any), then the sun (x, y, can you see it) and how bright the picture is.</summary>
+        public Vector4[] Values { get; } = new Vector4[Colours * 2 + 3];
 
         public bool Ready { get; private set; }
 
@@ -58,6 +63,7 @@ namespace Bloxstrap.Integrations.Shaders
 
             FindGround(passed);
             float horizon = GroundLine();
+            FindSun(passed);
             FindSky(ref horizon, passed);
 
             if (horizon < .13f)
@@ -72,8 +78,9 @@ namespace Bloxstrap.Integrations.Shaders
                 Values[Colours + i] = i < _skies.Count ? new Vector4(_skies[i].Colour, _skies[i].Weight) : default;
             }
 
-            Values[^2] = new Vector4(Vector3.Lerp(new Vector3(.46f, .52f, .58f), _low, _sky), _horizon);
-            Values[^1] = new Vector4(Vector3.Lerp(new Vector3(.42f, .50f, .60f), _high, _sky), _sky);
+            Values[Colours * 2] = new Vector4(Vector3.Lerp(new Vector3(.46f, .52f, .58f), _low, _sky), _horizon);
+            Values[Colours * 2 + 1] = new Vector4(Vector3.Lerp(new Vector3(.42f, .50f, .60f), _high, _sky), _sky);
+            Values[Colours * 2 + 2] = new Vector4(_sun, _sunny, _brightness);
         }
 
         /// <summary>How different two colours are. The same colour in a bit more or less light hardly counts. Same as in Looks.hlsl.</summary>
@@ -185,6 +192,43 @@ namespace Bloxstrap.Integrations.Shaders
 
             for (int i = 0; i < _picture.Length; i++)
                 _ground[i] = !(_night && Black(_picture[i])) && _floors.Any(shade => Apart(_picture[i], shade.Colour) + (1 - shade.Weight) * .2f < .11f);
+        }
+
+        /// <summary>A small spot that's a lot brighter than the sky around it. Clouds are bright too, but bigger or not alone.</summary>
+        private void FindSun(float passed)
+        {
+            float total = 0;
+
+            foreach (var colour in _picture)
+                total += Light(colour);
+
+            _brightness = Ready ? _brightness + (total / _picture.Length - _brightness) * Math.Min(1, passed * 1.5f) : total / _picture.Length;
+
+            var sum = Vector2.Zero;
+            int count = 0, left = Width, right = 0, first = Height, last = 0;
+            float sky = 0;
+            const int rows = Height * 6 / 10;
+
+            for (int y = 3; y < rows; y++)
+                for (int x = 0; x < Width * 8 / 10; x++) // the player list is on the right
+                {
+                    float light = Light(_picture[y * Width + x]);
+                    sky += Math.Min(light, .9f);
+
+                    if (light < .95f)
+                        continue;
+
+                    sum += new Vector2(x, y);
+                    count++;
+                    (left, right, first, last) = (Math.Min(left, x), Math.Max(right, x), Math.Min(first, y), Math.Max(last, y));
+                }
+
+            bool found = count >= 3 && right - left < 12 && last - first < 12 && count > (right - left + 1) * (last - first + 1) * .45f
+                && sky / ((rows - 3) * (Width * 8 / 10)) < .72f && _sky > .5f;
+            _sunny = Ready ? Math.Clamp(_sunny + (found ? passed : -passed) / .5f, 0, 1) : found ? 1 : 0;
+
+            var target = found ? (sum / count + new Vector2(.5f)) / new Vector2(Width, Height) : NoSun;
+            _sun = Ready ? Vector2.Lerp(_sun, target, Math.Min(1, passed * (found ? 14 : 3))) : target;
         }
 
         /// <summary>The highest row where a good part of the picture is still ground. 0 is the top.</summary>

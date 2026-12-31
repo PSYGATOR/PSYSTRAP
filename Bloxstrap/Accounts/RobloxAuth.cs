@@ -282,10 +282,16 @@ namespace Bloxstrap.Accounts
         private static string Text(JsonElement element, string name) =>
             element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 
+        /// <summary>Any number will do. Ours start with 7707, to tell a link for a saved account from one the website made.</summary>
+        private static long NewTrackerId() => 770_700_000_000 + Random.Shared.NextInt64(100_000_000);
+
+        /// <summary>PSYstrap made this link, to sign in as one of the saved accounts.</summary>
+        public static bool IsForSavedAccount(string link) => System.Text.RegularExpressions.Regex.IsMatch(link, @"\+browsertrackerid:7707\d{8}(\+|$)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
         /// <summary>The roblox-player: link for joining whatever server a friend is in (the website's "Join" button).</summary>
         public static string BuildFollowLink(string ticket, long friendUserId)
         {
-            long browserTrackerId = Random.Shared.NextInt64(100_000_000_000, 999_999_999_999);
+            long browserTrackerId = NewTrackerId();
             string placeLauncher = $"https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestFollowUser&browserTrackerId={browserTrackerId}&userId={friendUserId}&isPlayTogetherGame=false";
             long launchTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
@@ -301,7 +307,7 @@ namespace Bloxstrap.Accounts
         /// </summary>
         public static string BuildLaunchLink(string ticket, long placeId, string? serverId = null, string? accessCode = null, string? linkCode = null)
         {
-            long browserTrackerId = Random.Shared.NextInt64(100_000_000_000, 999_999_999_999);
+            long browserTrackerId = NewTrackerId();
 
             string placeLauncher = !String.IsNullOrEmpty(linkCode)
                 ? $"https://assetgame.roblox.com/game/PlaceLauncher.ashx?request=RequestPrivateGame&browserTrackerId={browserTrackerId}&placeId={placeId}&linkCode={linkCode}&isPlayTogetherGame=false"

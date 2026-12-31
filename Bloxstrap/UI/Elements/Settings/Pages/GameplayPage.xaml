@@ -6,6 +6,7 @@
       xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:controls="clr-namespace:Bloxstrap.UI.Elements.Controls"
+      xmlns:overlay="clr-namespace:Bloxstrap.UI.Elements.Overlay"
       xmlns:vm="clr-namespace:Bloxstrap.UI.ViewModels.Settings"
       mc:Ignorable="d"
       d:DataContext="{d:DesignInstance vm:GameplayViewModel}"
@@ -145,6 +146,10 @@
             <ui:Button Margin="10,0,0,0" Icon="Add24" Content="Add" Command="{Binding AddRemapCommand}" />
         </StackPanel>
         <TextBlock Style="{StaticResource Note}" Text="{Binding RemapStatus, Mode=OneWay}" />
+
+        <!-- keyboard as a controller -->
+        <TextBlock Text="Keyboard as a controller" Style="{StaticResource Section}" />
+        <overlay:ControllerOptionsControl DataContext="{Binding Controller, Mode=OneTime}" />
 
         <!-- game profiles -->
         <TextBlock Text="Game profiles" Style="{StaticResource Section}" />

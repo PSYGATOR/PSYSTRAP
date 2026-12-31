@@ -3,11 +3,11 @@
 Guides for everything PSYstrap adds on top of Bloxstrap. If you haven't installed it yet, start with [Installing](Installing.md).
 
 - [Installing](Installing.md) - install, updates, uninstall, where files are
-- [Overlay](Overlay.md) - the counters, the in-game menu, the wheel and [shaders](Overlay.md#shaders)
+- [Overlay](Overlay.md) - the counters, the in-game menu, the wheel, [shaders](Overlay.md#shaders) and the [frame generator](Overlay.md#frame-generator)
 - [Skybox](Skybox.md) - custom skies
 - [Multi instance](Multi-instance.md) - running more than one Roblox
 - [Accounts](Accounts.md) - saving accounts, opening them all at once, bringing alts to your server
-- [Gameplay](Gameplay.md) - auto rejoin, anti-AFK, crash watchdog, key remaps, game profiles, playtime, game booster, friend alerts, game updates, Discord
+- [Gameplay](Gameplay.md) - auto rejoin, anti-AFK, crash watchdog, key remaps, keyboard as a controller, game profiles, playtime, game booster, friend alerts, game updates, Discord
 - [AFK and launching](AFK-and-launching.md) - favourites, private servers, desktop shortcuts, start with Windows, schedule, recent servers, server browser, phone alerts
 - [Macros](Macros.md) - record and play
 - [Smart macros](Smart-macros.md) - macros that react to the screen

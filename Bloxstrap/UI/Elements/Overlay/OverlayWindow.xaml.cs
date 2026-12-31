@@ -91,9 +91,10 @@ namespace Bloxstrap.UI.Elements.Overlay
 
         public void ShowMenuHint(bool show) => MenuHint.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
 
-        public void SetFramerate(double fps)
+        /// <param name="shown">With the frame generator's frames, when it's working.</param>
+        public void SetFramerate(double fps, double? shown = null)
         {
-            FramerateText.Text = Math.Round(fps).ToString(CultureInfo.InvariantCulture);
+            FramerateText.Text = Math.Round(fps).ToString(CultureInfo.InvariantCulture) + (shown is double all ? $" \u2192 {Math.Round(all).ToString(CultureInfo.InvariantCulture)}" : "");
             FramerateText.Foreground = fps >= 55 ? GoodBrush : fps >= 30 ? OkayBrush : BadBrush;
         }
 
@@ -109,6 +110,14 @@ namespace Bloxstrap.UI.Elements.Overlay
             MacroWidget.Visibility = Visibility.Visible;
             MacroText.Text = text;
             MacroText.Foreground = recording ? BadBrush : paused ? OkayBrush : GoodBrush;
+        }
+
+        /// <summary>Status of the keyboard as a controller; null hides it.</summary>
+        public void SetControllerStatus(string? text, bool working)
+        {
+            ControllerWidget.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+            ControllerText.Text = text ?? "";
+            ControllerText.Foreground = working ? GoodBrush : OkayBrush;
         }
 
         public void SetClicks(int left, int right) => ClicksText.Text = $"{left} | {right}";

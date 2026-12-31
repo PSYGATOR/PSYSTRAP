@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
@@ -27,7 +28,9 @@ namespace Bloxstrap.Integrations.Shaders
         private readonly Thread _thread;
         private readonly AutoResetEvent _wake = new(false);
         private volatile ShaderLook _look;
-        private volatile bool _stop, _slow, _hideFromCapture;
+        private volatile bool _stop, _slow, _hideFromCapture, _makeFrames;
+        private volatile float _robloxRate;
+        private volatile FrameStats _stats = new(0, 0, 0, false, 0);
 
         /// <summary>It can't run on this PC, or kept breaking. Raised on the shader thread.</summary>
         public event Action<string>? Failed;
@@ -57,10 +60,27 @@ namespace Bloxstrap.Integrations.Shaders
         /// </summary>
         public bool HiddenFromCapture { get => _hideFromCapture; set => _hideFromCapture = value; }
 
-        public ShaderOverlay(IntPtr robloxWindow, ShaderLook look)
+        /// <summary>Draws extra frames in between the real ones, up to what the screen can show.</summary>
+        public bool MakeFrames { get => _makeFrames; set { _makeFrames = value; _wake.Set(); } }
+
+        /// <summary>Roblox's FPS from the counter, 0 if there's none.</summary>
+        public double RobloxRate { set => _robloxRate = (float)value; }
+
+        /// <summary>What the frame generator is doing right now.</summary>
+        public FrameStats Frames => _stats;
+
+        /// <param name="Real">Frames a second Roblox gets on the screen.</param>
+        /// <param name="Shown">Frames a second you see, with the made ones.</param>
+        /// <param name="Screen">The most your screen can show.</param>
+        /// <param name="Working">False when there's nothing to add.</param>
+        /// <param name="Before">Frames a second Roblox made right before it started, 0 if nobody knows.</param>
+        public record FrameStats(double Real, double Shown, double Screen, bool Working, double Before);
+
+        public ShaderOverlay(IntPtr robloxWindow, ShaderLook look, bool makeFrames)
         {
             _roblox = robloxWindow;
             _look = look;
+            _makeFrames = makeFrames;
             _thread = new Thread(Run) { IsBackground = true, Name = "PSYstrap shaders", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
         }
@@ -91,6 +111,7 @@ namespace Bloxstrap.Integrations.Shaders
 
                     if (attempt >= 3)
                     {
+                        _stats = new FrameStats(0, 0, 0, false, 0);
                         Failed?.Invoke("Shaders don't work on this PC right now, so they're off");
                         return;
                     }
@@ -120,9 +141,9 @@ namespace Bloxstrap.Integrations.Shaders
             private readonly ID3D11DeviceContext _context;
             private readonly IDirect3DDevice _captureDevice;
             private readonly LookRenderer _renderer;
-            private readonly GraphicsCaptureItem _item;
-            private readonly Direct3D11CaptureFramePool _pool;
-            private readonly GraphicsCaptureSession _capture;
+            private GraphicsCaptureItem _item;
+            private Direct3D11CaptureFramePool _pool;
+            private GraphicsCaptureSession _capture;
             private readonly IntPtr _window;
             private readonly IDXGISwapChain1 _swapChain;
             private ID3D11RenderTargetView? _target;
@@ -131,7 +152,13 @@ namespace Bloxstrap.Integrations.Shaders
             private POINT _origin;
             private int _width, _height;
             private long _interval;
-            private bool _shown, _hidden;
+            private readonly FramePacer _pacer = new();
+            private readonly ScreenClock _screen;
+            private FrameGenerator? _generator;
+            private double _shownUntil, _countedFrom;
+            private int _made, _lastPresent;
+            private bool _shown, _hidden, _maximized;
+            private double _captureAgainAt, _checked;
 
             public Session(ShaderOverlay owner)
             {
@@ -144,32 +171,28 @@ namespace Bloxstrap.Integrations.Shaders
                 D3D11.D3D11CreateDevice(null, DriverType.Hardware, DeviceCreationFlags.BgraSupport, new[] { FeatureLevel.Level_11_0 }, out _device!, out _context!).CheckError();
 
                 using var dxgi = _device.QueryInterface<IDXGIDevice1>();
-                dxgi.MaximumFrameLatency = 1;
+                dxgi.MaximumFrameLatency = 2;
 
                 Marshal.ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgi.NativePointer, out IntPtr captureDevice));
 
                 try { _captureDevice = WinRT.MarshalInterface<IDirect3DDevice>.FromAbi(captureDevice); }
                 finally { Marshal.Release(captureDevice); }
 
-                _renderer = new LookRenderer(_device, _context, LoadSource());
+                _renderer = new LookRenderer(_device, _context, LoadSource("Looks"));
 
-                _item = CaptureItemFor(_roblox);
-                _captureSize = _item.Size;
-                _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(_captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _captureSize);
-                _pool.FrameArrived += OnFrameArrived;
-                _capture = _pool.CreateCaptureSession(_item);
-                _capture.IsCursorCaptureEnabled = false; // the real one is drawn on top anyway
-                bool noBorder = SetOption(new Guid("f2cdd966-22ae-5ea1-9596-3a289344c3be"), 0); // Windows 11: no yellow line around Roblox
+                bool noBorder = StartCapture();
 
+                _maximized = IsZoomed(_roblox);
                 Measure(out _origin, out _width, out _height);
                 (_width, _height) = (Math.Max(_width, 8), Math.Max(_height, 8));
                 _window = CreateOverlayWindow(_origin, _width, _height);
 
+                _screen = new ScreenClock(_roblox); // ours doesn't move along while it's hidden
                 using var adapter = dxgi.GetAdapter();
                 using var factory = adapter.GetParent<IDXGIFactory2>();
                 _swapChain = factory.CreateSwapChainForHwnd(_device, _window, new SwapChainDescription1(_width, _height, Format.B8G8R8A8_UNorm)
                 {
-                    BufferCount = 2,
+                    BufferCount = 3,
                     SwapEffect = SwapEffect.FlipDiscard,
                     BufferUsage = Usage.RenderTargetOutput,
                     AlphaMode = AlphaMode.Ignore,
@@ -177,6 +200,50 @@ namespace Bloxstrap.Integrations.Shaders
                 });
 
                 App.Logger.WriteLine(LOG_IDENT, $"Started on {adapter.Description.Description.TrimEnd('\0')} at {_width}x{_height} (border {(noBorder ? "off" : "on")})");
+            }
+
+            [MemberNotNull(nameof(_item), nameof(_pool), nameof(_capture))]
+            private bool StartCapture()
+            {
+                _item = CaptureItemFor(_roblox);
+                _captureSize = _item.Size;
+                _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(_captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _captureSize);
+                _pool.FrameArrived += OnFrameArrived;
+                _capture = _pool.CreateCaptureSession(_item);
+                _capture.IsCursorCaptureEnabled = false; // the real one is drawn on top anyway
+                _interval = 0;
+                bool noBorder = SetOption(new Guid("f2cdd966-22ae-5ea1-9596-3a289344c3be"), 0); // Windows 11: no yellow line around Roblox
+                _capture.StartCapture();
+                return noBorder;
+            }
+
+            private void StopCapture()
+            {
+                _pool.FrameArrived -= OnFrameArrived;
+                _capture.Dispose();
+                _pool.Dispose();
+            }
+
+            /// <summary>
+            /// After Roblox goes from a normal window to a maximized one, Windows sometimes keeps giving us a picture that's a few
+            /// pixels off. It doesn't tell, and only a new capture gets it right.
+            /// </summary>
+            private void CaptureAgainAfterMaximize()
+            {
+                bool maximized = IsZoomed(_roblox);
+
+                if (maximized != _maximized)
+                {
+                    _maximized = maximized;
+                    _captureAgainAt = Now + .5; // when the animation is over
+                }
+
+                if (_captureAgainAt == 0 || Now < _captureAgainAt || IsIconic(_roblox))
+                    return;
+
+                _captureAgainAt = 0;
+                StopCapture();
+                StartCapture();
             }
 
             private void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
@@ -189,7 +256,6 @@ namespace Bloxstrap.Integrations.Shaders
             {
                 var clock = Stopwatch.StartNew();
                 var current = ShaderLook.None;
-                _capture.StartCapture();
 
                 while (!_owner._stop && IsWindow(_roblox))
                 {
@@ -205,13 +271,44 @@ namespace Bloxstrap.Integrations.Shaders
                         App.Logger.WriteLine(LOG_IDENT, $"Look: {look}");
                     }
 
+                    // looking where Roblox is costs a bit too, and 144 times a second is more than anyone can see
+                    if (_pacer.Working && _shown && Now - _checked < .03 && _owner._makeFrames && !_owner._slow)
+                    {
+                        DrawInBetween(look, (float)clock.Elapsed.TotalSeconds);
+                        continue;
+                    }
+
+                    _checked = Now;
+                    CaptureAgainAfterMaximize();
                     ApplyOptions();
-                    bool visible = look != ShaderLook.None && IsWindowVisible(_roblox) && !IsIconic(_roblox) && Measure(out _, out _, out _);
+                    bool makeFrames = _owner._makeFrames && !_owner._slow;
+                    bool visible = (look != ShaderLook.None || makeFrames) && IsWindowVisible(_roblox) && !IsIconic(_roblox) && Measure(out _, out _, out _);
 
                     if (!visible)
                         Show(false);
                     else if (_shown)
                         StayAboveRoblox();
+
+                    if (makeFrames && visible)
+                    {
+                        _screen.FindScreen();
+                        _pacer.Refresh = _screen.Refresh;
+                        _pacer.Counted = _owner._robloxRate;
+
+                        if (_pacer.Working)
+                        {
+                            FollowRoblox();
+                            DrawInBetween(look, (float)clock.Elapsed.TotalSeconds);
+                            continue;
+                        }
+                    }
+
+                    Report(false);
+                    _shownUntil = 0;
+                    _generator?.Forget();
+
+                    if (look == ShaderLook.None)
+                        Show(false); // Roblox by itself is faster
 
                     bool woke = _wake.WaitOne(50);
 
@@ -228,18 +325,11 @@ namespace Bloxstrap.Integrations.Shaders
 
                     using var frame = LatestFrame();
 
-                    if (frame is null || !visible || current == ShaderLook.None)
+                    if (frame is null || !visible || look == ShaderLook.None)
                         continue;
 
-                    if (frame.ContentSize.Width != _captureSize.Width || frame.ContentSize.Height != _captureSize.Height)
-                    {
-                        _captureSize = frame.ContentSize;
-
-                        if (_captureSize.Width > 0 && _captureSize.Height > 0)
-                            _pool.Recreate(_captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _captureSize);
-
+                    if (Resized(frame))
                         continue;
-                    }
 
                     Draw(frame, current, (float)clock.Elapsed.TotalSeconds);
 
@@ -251,6 +341,20 @@ namespace Bloxstrap.Integrations.Shaders
                 }
             }
 
+            /// <summary>The window has another size now, so the frames have to as well.</summary>
+            private bool Resized(Direct3D11CaptureFrame frame)
+            {
+                if (frame.ContentSize.Width == _captureSize.Width && frame.ContentSize.Height == _captureSize.Height)
+                    return false;
+
+                _captureSize = frame.ContentSize;
+
+                if (_captureSize.Width > 0 && _captureSize.Height > 0)
+                    _pool.Recreate(_captureDevice, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, _captureSize);
+
+                return true;
+            }
+
             /// <summary>Skips ahead to the newest one; showing older ones would only add delay.</summary>
             private Direct3D11CaptureFrame? LatestFrame()
             {
@@ -258,6 +362,7 @@ namespace Bloxstrap.Integrations.Shaders
 
                 while (_pool.TryGetNextFrame() is Direct3D11CaptureFrame next)
                 {
+                    _pacer.Add(next.SystemRelativeTime.TotalSeconds, Now);
                     latest?.Dispose();
                     latest = next;
                 }
@@ -265,26 +370,122 @@ namespace Bloxstrap.Integrations.Shaders
                 return latest;
             }
 
-            private void Draw(Direct3D11CaptureFrame frame, ShaderLook look, float time)
-            {
-                FollowRoblox();
+            /// <summary>Same clock as the time of a captured frame.</summary>
+            private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-                if (_target is null)
+            /// <summary>One screen refresh with the frame generator on.</summary>
+            private void DrawInBetween(ShaderLook look, float time)
+            {
+                double now = _screen.Wait();
+
+                if (_owner._stop)
+                    return;
+
+                if (_generator is null)
+                    _generator = new FrameGenerator(_device, _context, LoadSource("Frames"));
+
+                CountShown();
+                double moment = Math.Min(_pacer.Moment(now), _generator.Range is (double, double) range ? range.To : 0);
+
+                // Drawing goes first. Taking in a new frame is the slow part, and then this one would miss its turn.
+                if (moment > _shownUntil && _generator.Range is not null)
                 {
-                    using var buffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
-                    _target = _device.CreateRenderTargetView(buffer);
+                    PrepareTarget();
+
+                    if (look == ShaderLook.None)
+                        _generator.Draw(moment, _target!);
+                    else
+                        _renderer.Draw(look, _generator.At(moment)!, _target!, _width, _height, (0, 0), (1, 1), time);
+
+                    // one per refresh: with 0, Windows throws a frame away if the next one is there before it was shown
+                    _swapChain.Present(1, PresentFlags.None).CheckError();
+                    _shownUntil = moment;
+
+                    if (!_shown)
+                    {
+                        Show(true);
+                        StayAboveRoblox();
+                    }
                 }
 
-                // the capture has the title bar and edges too: find the game inside it
+                while (_pool.TryGetNextFrame() is Direct3D11CaptureFrame next)
+                {
+                    using var frame = next;
+
+                    if (Resized(frame))
+                        return;
+
+                    var (left, top) = GameInside();
+                    double shown = _pacer.Add(frame.SystemRelativeTime.TotalSeconds, Now);
+
+                    if (left < 0 || top < 0 || left + _width > _captureSize.Width || top + _height > _captureSize.Height)
+                        continue; // it's being resized right now
+
+                    if (_pacer.AfterHang)
+                        _generator.Forget();
+
+                    using var texture = TextureOf(frame);
+                    _generator.Add(texture, left, top, _width, _height, shown);
+                }
+
+                Report(true);
+            }
+
+            /// <summary>Counts what Windows says it put on the screen, not what we gave it.</summary>
+            private void CountShown()
+            {
+                if (_swapChain.GetFrameStatistics(out var statistics).Failure)
+                    return;
+
+                int shown = statistics.PresentCount - _lastPresent;
+                _lastPresent = statistics.PresentCount;
+
+                if (shown is > 0 and < 10) // more than that: it was off for a while
+                    _made += shown;
+            }
+
+            private void Report(bool working)
+            {
+                double now = Now, passed = now - _countedFrom;
+
+                if (working == _owner._stats.Working && passed < .5)
+                    return;
+
+                double shown = working && _owner._stats.Working ? _made / passed : _pacer.Rate;
+                _owner._stats = new FrameStats(_pacer.Rate, shown, 1 / _screen.Refresh, working, _pacer.Before);
+                (_countedFrom, _made) = (now, 0);
+            }
+
+            private void PrepareTarget()
+            {
+                if (_target is not null)
+                    return;
+
+                using var buffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
+                _target = _device.CreateRenderTargetView(buffer);
+            }
+
+            /// <summary>The capture has the title bar and edges too: where the game starts inside it.</summary>
+            private (int Left, int Top) GameInside()
+            {
                 if (DwmGetWindowAttribute(_roblox, DWMWA_EXTENDED_FRAME_BOUNDS, out var bounds, sizeof(RECT)) != 0)
                     GetWindowRect(_roblox, out bounds);
 
-                var origin = ((float)(_origin.X - bounds.Left) / _captureSize.Width, (float)(_origin.Y - bounds.Top) / _captureSize.Height);
+                return (_origin.X - bounds.Left, _origin.Y - bounds.Top);
+            }
+
+            private void Draw(Direct3D11CaptureFrame frame, ShaderLook look, float time)
+            {
+                FollowRoblox();
+                PrepareTarget();
+
+                var (left, top) = GameInside();
+                var origin = ((float)left / _captureSize.Width, (float)top / _captureSize.Height);
                 var scale = ((float)_width / _captureSize.Width, (float)_height / _captureSize.Height);
 
                 using var texture = TextureOf(frame);
                 using var picture = _device.CreateShaderResourceView(texture);
-                _renderer.Draw(look, picture, _target, _width, _height, origin, scale, time);
+                _renderer.Draw(look, picture, _target!, _width, _height, origin, scale, time);
 
                 // no waiting for the screen: Windows takes the newest picture, which keeps the delay down
                 _swapChain.Present(0, PresentFlags.None).CheckError();
@@ -310,7 +511,7 @@ namespace Bloxstrap.Integrations.Shaders
                 _target?.Dispose();
                 _target = null;
                 _context.Flush();
-                _swapChain.ResizeBuffers(2, width, height, Format.B8G8R8A8_UNorm, SwapChainFlags.None).CheckError();
+                _swapChain.ResizeBuffers(3, width, height, Format.B8G8R8A8_UNorm, SwapChainFlags.None).CheckError();
             }
 
             /// <summary>
@@ -336,7 +537,7 @@ namespace Bloxstrap.Integrations.Shaders
 
             private void ApplyOptions()
             {
-                long interval = _owner._slow || _owner._look == ShaderLook.None ? SlowInterval : FastInterval;
+                long interval = _owner._slow || _owner._look == ShaderLook.None && !_owner._makeFrames ? SlowInterval : FastInterval;
 
                 if (interval != _interval)
                 {
@@ -377,13 +578,13 @@ namespace Bloxstrap.Integrations.Shaders
 
             public void Dispose()
             {
-                _pool.FrameArrived -= OnFrameArrived;
-                _capture.Dispose();
-                _pool.Dispose();
+                StopCapture();
                 _context.ClearState();
                 _target?.Dispose();
                 _swapChain.Dispose();
                 DestroyWindow(_window);
+                _generator?.Dispose();
+                _screen.Dispose();
                 _renderer.Dispose();
                 _captureDevice.Dispose();
                 _context.Flush();
@@ -417,9 +618,9 @@ namespace Bloxstrap.Integrations.Shaders
             }
         }
 
-        private static string LoadSource()
+        private static string LoadSource(string name)
         {
-            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("PSYstrap.Looks.hlsl")!;
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream($"PSYstrap.{name}.hlsl")!;
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd();
         }
@@ -521,6 +722,7 @@ namespace Bloxstrap.Integrations.Shaders
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+        [DllImport("user32.dll")] private static extern bool IsZoomed(IntPtr window);
         [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out RECT rect);
         [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out RECT rect);
         [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref POINT point);

@@ -51,6 +51,8 @@ There's no RivaTuner option: RivaTuner's limiter didn't work on Roblox in testin
 
 It can only bring the frame rate down: if the FPS cap above is 60, a live limit of 90 does nothing. Set the cap high (or Custom) if you want room. The in-game menu shows what the limit is doing right now.
 
+**Frame generator** - draws extra frames between the real ones, so it looks smoother. See [Frame generator](#frame-generator).
+
 **Potato mode** - turns everything down: lowest textures, no grass, no anti-aliasing, lowest detail, graphics level 1. Good for slow PCs, bad wifi (less to download when you join a game) and running lots of windows. It only uses flags that Roblox still allows, and it kicks in next time Roblox opens.
 
 By default potato mode also caps Roblox at 60 FPS, so your alt windows aren't drawing hundreds of frames nobody's watching. You can turn that part off with "Cap at 60 FPS in potato mode". While it's on it overrides your normal FPS cap.
@@ -84,6 +86,7 @@ These change how Roblox looks, in any game. Open the menu, go to Shaders and cli
 
 - **Hand drawn** - the PSYstrap look, wobbly marker lines and scribbled shadows
 - **Reflective** - wet, shiny ground that mirrors whatever is standing on it
+- **RTX** - like the RTX shaders in videos: warm sun, soft shadows on the ground, light rays, strong colours, and lamps and signs that glow in the dark. It's a look and not real ray tracing, so you don't need an RTX card
 - **Neon** - everything goes dark and the edges glow
 - **Cinema** - richer colours, sharper, and bright things glow
 - **Comic book** - flat colours, thick ink and printed dots
@@ -99,12 +102,34 @@ Windows gives PSYstrap a copy of the Roblox window, the same way OBS records one
 
 ### Good to know
 
-- It works on a flat picture, so it can't add real shadows or light. Reflective guesses where the ground is, so a wall in the same colour as the floor can turn shiny too.
+- It works on a flat picture, so shadows and light are guessed. Reflective and RTX guess where the ground is, so a wall in the same colour as the floor can turn shiny with Reflective or get a shadow with RTX.
 - Chat, buttons and names get the look too. Small text is hard to read with Retro and you can't really read it with Old handheld.
-- It uses your graphics card. Retro and Old handheld are the lightest, Neon is the heaviest. If your FPS drops, pick a lighter one or make the Roblox window smaller.
+- It uses your graphics card. Retro and Old handheld are the lightest, Neon and RTX are the heaviest. If your FPS drops, pick a lighter one or make the Roblox window smaller.
 - What you see is a few milliseconds behind the real game. Most people won't notice, but turn it off if you're sweating in a PvP game.
 - With several Roblox windows open, only the one you're playing gets it.
 - It works in windowed and F11 fullscreen, not in exclusive fullscreen (the Alt+Enter fast flag).
 - To record it, capture your whole screen. If you capture just the Roblox window you get the normal look.
 - While a smart macro or turn taking is running, the shader doesn't show up in screenshots or recordings. That way the macro still sees the game's real colours. You still see the shader.
 - It needs Windows 10 version 2004 or newer. On Windows 10 you may get a thin yellow line around Roblox while it's on. Windows draws that and it can't be turned off there.
+
+## Frame generator
+
+Draws new frames in between the ones Roblox makes. Roblox runs at 60 FPS, and on a 144 Hz screen you see 144. Turn it on in the menu under Speed, or in Settings > Overlay. It's off by default, and it works together with the shaders.
+
+The FPS counter then shows both numbers, like "60 → 144". The first one is what Roblox really does, the second one is what you see. Neither is made up: the second one is what Windows says it put on your screen.
+
+### When it does something
+
+It only helps when Roblox is slower than your screen. If Roblox already makes 200 FPS on a 144 Hz screen there's nothing to add, so it waits. That still uses a few percent of your graphics card, because it keeps watching. On a 60 Hz screen it only does something when Roblox is under about 48 FPS.
+
+It works best with an even frame rate. If your game jumps around between 70 and 110, set the FPS cap to 60 and turn this on. The text under the switch tells you what it's doing right now.
+
+### What to know before you use it
+
+- **It's a bit late.** To draw something between two frames it has to wait for the second one. At 60 FPS that's about 30 milliseconds. Fine for obbies, tycoons and driving, not great for PvP.
+- **It doesn't make Roblox faster.** Your clicks still only count as often as Roblox makes a real frame.
+- **It uses your graphics card.** If that's already at 100%, it takes real frames away, so turn it off. "Why am I lagging?" tells you when that's happening. RTX or Neon on top is a lot for a laptop without its own graphics card, and then you may see less than your screen can show. On such a laptop the processor and the graphics also share their power, so in a busy game Roblox can lose some real frames. The text under the switch tells you when that happens.
+- **It's guessing.** While you turn, name tags and other small text that moves can look scrambled, and thin things like poles and fences can tear.
+- It stops while another window is in front.
+
+It works the same way as the shaders: on a copy of the Roblox window, with nothing put into the game. Roblox hasn't said anything about this kind, so use it at your own risk.
