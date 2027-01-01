@@ -29,6 +29,7 @@ namespace Bloxstrap.Integrations.Shaders
         private readonly AutoResetEvent _wake = new(false);
         private volatile ShaderLook _look;
         private volatile bool _stop, _slow, _hideFromCapture, _makeFrames;
+        private readonly bool _stretch;
         private volatile float _robloxRate;
         private volatile FrameStats _stats = new(0, 0, 0, false, 0);
 
@@ -63,6 +64,9 @@ namespace Bloxstrap.Integrations.Shaders
         /// <summary>Draws extra frames in between the real ones, up to what the screen can show.</summary>
         public bool MakeFrames { get => _makeFrames; set { _makeFrames = value; _wake.Set(); } }
 
+        /// <summary>Fills the whole screen with Roblox's picture, however small its window is.</summary>
+        public bool Stretch => _stretch;
+
         /// <summary>Roblox's FPS from the counter, 0 if there's none.</summary>
         public double RobloxRate { set => _robloxRate = (float)value; }
 
@@ -76,8 +80,9 @@ namespace Bloxstrap.Integrations.Shaders
         /// <param name="Before">Frames a second Roblox made right before it started, 0 if nobody knows.</param>
         public record FrameStats(double Real, double Shown, double Screen, bool Working, double Before);
 
-        public ShaderOverlay(IntPtr robloxWindow, ShaderLook look, bool makeFrames)
+        public ShaderOverlay(IntPtr robloxWindow, ShaderLook look, bool makeFrames, bool stretch)
         {
+            _stretch = stretch;
             _roblox = robloxWindow;
             _look = look;
             _makeFrames = makeFrames;
@@ -151,6 +156,8 @@ namespace Bloxstrap.Integrations.Shaders
             private Windows.Graphics.SizeInt32 _captureSize;
             private POINT _origin;
             private int _width, _height;
+            private readonly bool _skipQueue;
+            private RECT _placed;
             private long _interval;
             private readonly FramePacer _pacer = new();
             private readonly ScreenClock _screen;
@@ -185,22 +192,31 @@ namespace Bloxstrap.Integrations.Shaders
                 _maximized = IsZoomed(_roblox);
                 Measure(out _origin, out _width, out _height);
                 (_width, _height) = (Math.Max(_width, 8), Math.Max(_height, 8));
-                _window = CreateOverlayWindow(_origin, _width, _height);
+                _window = CreateOverlayWindow(_origin, _width, _height, owner._stretch);
 
                 _screen = new ScreenClock(_roblox); // ours doesn't move along while it's hidden
                 using var adapter = dxgi.GetAdapter();
                 using var factory = adapter.GetParent<IDXGIFactory2>();
+
+                // Windows treats a picture over the whole screen like a game and lines its frames up, which made it 25 ms late. Like
+                // this it takes the newest one right away
+                using (var newer = factory.QueryInterfaceOrNull<IDXGIFactory5>())
+                    _skipQueue = owner._stretch && newer is not null && newer.PresentAllowTearing;
+
                 _swapChain = factory.CreateSwapChainForHwnd(_device, _window, new SwapChainDescription1(_width, _height, Format.B8G8R8A8_UNorm)
                 {
                     BufferCount = 3,
                     SwapEffect = SwapEffect.FlipDiscard,
                     BufferUsage = Usage.RenderTargetOutput,
                     AlphaMode = AlphaMode.Ignore,
-                    Scaling = Scaling.Stretch
+                    Scaling = Scaling.Stretch,
+                    Flags = Flags
                 });
 
                 App.Logger.WriteLine(LOG_IDENT, $"Started on {adapter.Description.Description.TrimEnd('\0')} at {_width}x{_height} (border {(noBorder ? "off" : "on")})");
             }
+
+            private SwapChainFlags Flags => _skipQueue ? SwapChainFlags.AllowTearing : SwapChainFlags.None;
 
             [MemberNotNull(nameof(_item), nameof(_pool), nameof(_capture))]
             private bool StartCapture()
@@ -282,7 +298,8 @@ namespace Bloxstrap.Integrations.Shaders
                     CaptureAgainAfterMaximize();
                     ApplyOptions();
                     bool makeFrames = _owner._makeFrames && !_owner._slow;
-                    bool visible = (look != ShaderLook.None || makeFrames) && IsWindowVisible(_roblox) && !IsIconic(_roblox) && Measure(out _, out _, out _);
+                    bool stretch = _owner._stretch && !_owner._slow && RobloxInFront(); // it covers everything, so it has to be gone right away
+                    bool visible = (stretch || !_owner._stretch && (look != ShaderLook.None || makeFrames)) && IsWindowVisible(_roblox) && !IsIconic(_roblox) && Measure(out _, out _, out _);
 
                     if (!visible)
                         Show(false);
@@ -307,7 +324,7 @@ namespace Bloxstrap.Integrations.Shaders
                     _shownUntil = 0;
                     _generator?.Forget();
 
-                    if (look == ShaderLook.None)
+                    if (look == ShaderLook.None && !stretch)
                         Show(false); // Roblox by itself is faster
 
                     bool woke = _wake.WaitOne(50);
@@ -325,13 +342,13 @@ namespace Bloxstrap.Integrations.Shaders
 
                     using var frame = LatestFrame();
 
-                    if (frame is null || !visible || look == ShaderLook.None)
+                    if (frame is null || !visible || look == ShaderLook.None && !stretch)
                         continue;
 
                     if (Resized(frame))
                         continue;
 
-                    Draw(frame, current, (float)clock.Elapsed.TotalSeconds);
+                    Draw(frame, look, (float)clock.Elapsed.TotalSeconds);
 
                     if (!_shown)
                     {
@@ -477,6 +494,13 @@ namespace Bloxstrap.Integrations.Shaders
             private void Draw(Direct3D11CaptureFrame frame, ShaderLook look, float time)
             {
                 FollowRoblox();
+
+                if (look == ShaderLook.None)
+                {
+                    Copy(frame);
+                    return;
+                }
+
                 PrepareTarget();
 
                 var (left, top) = GameInside();
@@ -488,7 +512,42 @@ namespace Bloxstrap.Integrations.Shaders
                 _renderer.Draw(look, picture, _target!, _width, _height, origin, scale, time);
 
                 // no waiting for the screen: Windows takes the newest picture, which keeps the delay down
-                _swapChain.Present(0, PresentFlags.None).CheckError();
+                _swapChain.Present(0, _skipQueue ? PresentFlags.AllowTearing : PresentFlags.None).CheckError();
+            }
+
+            /// <summary>Just the picture. Windows stretches it to the size of our window.</summary>
+            private void Copy(Direct3D11CaptureFrame frame)
+            {
+                var (left, top) = GameInside();
+
+                if (left < 0 || top < 0 || left + _width > _captureSize.Width || top + _height > _captureSize.Height)
+                    return;
+
+                using var texture = TextureOf(frame);
+                using var buffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
+                _context.CopySubresourceRegion(buffer, 0, 0, 0, 0, texture, 0, new Vortice.Mathematics.Box(left, top, 0, left + _width, top + _height, 1));
+                _swapChain.Present(0, _skipQueue ? PresentFlags.AllowTearing : PresentFlags.None).CheckError();
+            }
+
+            /// <summary>Or our menu.</summary>
+            private bool RobloxInFront()
+            {
+                IntPtr front = GetForegroundWindow();
+
+                if (front == _roblox || front == IntPtr.Zero) // nobody, for a moment, while it changes
+                    return true;
+
+                GetWindowThreadProcessId(front, out int process);
+                return process == Environment.ProcessId;
+            }
+
+            /// <summary>Where our window belongs: on top of Roblox's picture, or all over the screen.</summary>
+            private RECT Place()
+            {
+                if (_owner._stretch && !_owner._slow && ScreenOf(_roblox) is { } screen)
+                    return screen;
+
+                return new RECT { Left = _origin.X, Top = _origin.Y, Right = _origin.X + _width, Bottom = _origin.Y + _height };
             }
 
             private void FollowRoblox()
@@ -498,11 +557,14 @@ namespace Bloxstrap.Integrations.Shaders
 
                 bool resized = width != _width || height != _height;
 
-                if (!resized && origin.X == _origin.X && origin.Y == _origin.Y)
-                    return;
-
                 (_origin, _width, _height) = (origin, width, height);
-                SetWindowPos(_window, IntPtr.Zero, origin.X, origin.Y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+                var place = Place();
+
+                if (!place.Equals(_placed))
+                {
+                    _placed = place;
+                    SetWindowPos(_window, IntPtr.Zero, place.Left, place.Top, place.Right - place.Left, place.Bottom - place.Top, SWP_NOZORDER | SWP_NOACTIVATE);
+                }
 
                 if (!resized)
                     return;
@@ -511,7 +573,7 @@ namespace Bloxstrap.Integrations.Shaders
                 _target?.Dispose();
                 _target = null;
                 _context.Flush();
-                _swapChain.ResizeBuffers(3, width, height, Format.B8G8R8A8_UNorm, SwapChainFlags.None).CheckError();
+                _swapChain.ResizeBuffers(3, width, height, Format.B8G8R8A8_UNorm, Flags).CheckError();
             }
 
             /// <summary>
@@ -520,6 +582,9 @@ namespace Bloxstrap.Integrations.Shaders
             /// </summary>
             private void StayAboveRoblox()
             {
+                if (_owner._stretch)
+                    return; // over everything already, the taskbar too
+
                 IntPtr above = GetWindow(_roblox, GW_HWNDPREV);
 
                 if (above != _window)
@@ -537,7 +602,7 @@ namespace Bloxstrap.Integrations.Shaders
 
             private void ApplyOptions()
             {
-                long interval = _owner._slow || _owner._look == ShaderLook.None && !_owner._makeFrames ? SlowInterval : FastInterval;
+                long interval = _owner._slow || _owner._look == ShaderLook.None && !_owner._makeFrames && !_owner._stretch ? SlowInterval : FastInterval;
 
                 if (interval != _interval)
                 {
@@ -592,6 +657,12 @@ namespace Bloxstrap.Integrations.Shaders
                 _device.Dispose();
                 App.Logger.WriteLine(LOG_IDENT, "Stopped");
             }
+        }
+
+        private static RECT? ScreenOf(IntPtr window)
+        {
+            var info = new MONITORINFO { Size = sizeof(MONITORINFO) };
+            return GetMonitorInfoW(MonitorFromWindow(window, 2), ref info) ? info.Monitor : null;
         }
 
         private const string CaptureSignal = "PSYstrap-ShadersAway";
@@ -681,13 +752,13 @@ namespace Bloxstrap.Integrations.Shaders
             return RegisterClassW(ref info);
         });
 
-        private static IntPtr CreateOverlayWindow(POINT origin, int width, int height)
+        private static IntPtr CreateOverlayWindow(POINT origin, int width, int height, bool onTop)
         {
             if (WindowClass.Value == 0)
                 throw new InvalidOperationException("Couldn't register the shader window");
 
             // see-through to the mouse, never takes the focus, not in the taskbar or Alt+Tab
-            IntPtr window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, "PSYstrapShaders", "PSYstrap shaders", WS_POPUP,
+            IntPtr window = CreateWindowExW((onTop ? WS_EX_TOPMOST : 0) | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, "PSYstrapShaders", "PSYstrap shaders", WS_POPUP,
                 origin.X, origin.Y, width, height, IntPtr.Zero, IntPtr.Zero, GetModuleHandleW(null), IntPtr.Zero);
 
             if (window == IntPtr.Zero)
@@ -699,7 +770,7 @@ namespace Bloxstrap.Integrations.Shaders
         #endregion
 
         #region Native
-        private const uint WS_POPUP = 0x80000000, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20, WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOOLWINDOW = 0x80;
+        private const uint WS_POPUP = 0x80000000, WS_EX_TOPMOST = 8, WS_EX_LAYERED = 0x80000, WS_EX_TRANSPARENT = 0x20, WS_EX_NOACTIVATE = 0x8000000, WS_EX_TOOLWINDOW = 0x80;
         private const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10;
         private const uint WM_NCHITTEST = 0x84, WM_CLOSE = 0x10, LWA_ALPHA = 2, GW_HWNDPREV = 3, WDA_NONE = 0, WDA_EXCLUDEFROMCAPTURE = 0x11;
         private const int HTTRANSPARENT = -1, SW_HIDE = 0, SW_SHOWNOACTIVATE = 4, DWMWA_EXTENDED_FRAME_BOUNDS = 9;
@@ -708,6 +779,12 @@ namespace Bloxstrap.Integrations.Shaders
 
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MONITORINFO { public int Size; public RECT Monitor, Work; public uint Flags; }
+
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, int flags);
+        [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(IntPtr monitor, ref MONITORINFO info);
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X, Y; }
@@ -719,6 +796,8 @@ namespace Bloxstrap.Integrations.Shaders
         private struct WNDCLASS { public uint Style; public IntPtr Procedure; public int ClassExtra, WindowExtra; public IntPtr Instance, Icon, Cursor, Background; public string? MenuName; public string ClassName; }
 
         [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern int GetWindowThreadProcessId(IntPtr window, out int process);
         [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr window);
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);

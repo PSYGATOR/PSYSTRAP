@@ -42,11 +42,14 @@
             {
                 long id = long.Parse(strId);
 
-                _cache.Add(new UniverseDetails
-                {
-                    Data = gameDetailResponse.Data.Where(x => x.Id == id).First(),
-                    Thumbnail = universeThumbnailResponse.Data.Where(x => x.TargetId == id).First(),
-                });
+                // PSYstrap: Roblox answers with id 0 and "[TITLE UNAVAILABLE]" for games it won't show details of
+                var data = gameDetailResponse.Data.FirstOrDefault(x => x.Id == id);
+                var thumbnail = universeThumbnailResponse.Data.FirstOrDefault(x => x.TargetId == id);
+
+                if (data is null || thumbnail is null)
+                    continue;
+
+                _cache.Add(new UniverseDetails { Data = data, Thumbnail = thumbnail });
             }
         }
     }

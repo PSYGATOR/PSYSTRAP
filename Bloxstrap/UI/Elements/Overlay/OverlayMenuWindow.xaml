@@ -309,6 +309,26 @@
                             </StackPanel>
                         </controls:OptionControl>
 
+                        <controls:OptionControl Margin="0,0,12,0" Header="Full screen boost" Description="Roblox runs in a small window and fills your whole screen anyway. More real FPS, but a bit blurry. Raise your FPS cap for it.">
+                            <ComboBox Width="190" Padding="10,5,10,5" ItemsSource="{Binding StretchChoices, Mode=OneTime}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Stretch, Mode=TwoWay}"
+                                      IsEnabled="{Binding ShadersSupported, Mode=OneTime}" AutomationProperties.Name="Full screen boost" />
+                        </controls:OptionControl>
+                        <StackPanel Visibility="{Binding StretchVisibility, Mode=OneWay}">
+                            <controls:OptionControl Margin="0,0,12,0" Header="FOV" Description="{Binding StretchViewText, Mode=OneWay}">
+                                <Slider Width="190" VerticalAlignment="Center" Minimum="60" Maximum="200" SmallChange="5" LargeChange="20" TickFrequency="5" IsSnapToTickEnabled="True"
+                                        AutomationProperties.Name="FOV" Value="{Binding StretchView, Mode=TwoWay, Delay=150}" />
+                            </controls:OptionControl>
+                            <TextBlock Style="{StaticResource Status}" Margin="4,6,12,6" Text="Seeing more to the sides helps in shooters. Roblox hasn't said if they're fine with that, and a game can have its own rules, so use it at your own risk." />
+                        </StackPanel>
+                        <controls:OptionControl Margin="0,0,12,0" Header="Window size" Description="As small as you want, even where Roblox normally stops. Smaller can mean more real FPS, if your FPS cap has room.">
+                            <StackPanel Orientation="Horizontal">
+                                <ui:TextBox Width="112" Margin="0,0,8,0" Padding="8,5,8,5" PlaceholderText="640 x 360" Visibility="{Binding CustomWindowSizeVisibility, Mode=OneWay}" KeyDown="Number_KeyDown"
+                                            Text="{Binding CustomWindowSize, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" AutomationProperties.Name="Custom window size" ToolTip="Width x height, then press Enter" />
+                                <ComboBox Width="190" Padding="10,5,10,5" ItemsSource="{Binding WindowSizes, Mode=OneTime}" DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding WindowSize, Mode=TwoWay}" IsEnabled="{Binding CanPickWindowSize, Mode=OneWay}" AutomationProperties.Name="Window size" />
+                            </StackPanel>
+                        </controls:OptionControl>
+                        <TextBlock Style="{StaticResource Status}" Margin="4,6,12,6" Text="{Binding WindowSizeStatus, Mode=OneWay}" />
+
                         <controls:OptionControl Margin="0,0,12,0" Header="Frame generator" Description="Draws extra frames between the real ones, so it looks smoother. Clicks and turning feel a tiny bit later.">
                             <ui:ToggleSwitch IsChecked="{Binding MakeFrames, Mode=TwoWay}" IsEnabled="{Binding ShadersSupported, Mode=OneTime}" AutomationProperties.Name="Frame generator" />
                         </controls:OptionControl>

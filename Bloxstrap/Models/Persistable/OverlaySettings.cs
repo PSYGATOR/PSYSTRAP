@@ -18,6 +18,23 @@ namespace Bloxstrap.Models.Persistable
         /// <summary>Draws extra frames between the real ones, up to what the screen can show.</summary>
         public bool MakeFrames { get; set; } = false;
 
+        /// <summary>PSYstrap keeps the Roblox window at the size below.</summary>
+        public bool OwnWindowSize { get; set; } = false;
+
+        /// <summary>Of the picture, without the title bar.</summary>
+        public int WindowWidth { get; set; } = 640;
+
+        public int WindowHeight { get; set; } = 360;
+
+        /// <summary>PSYstrap picks a small window and stretches it over the whole screen. Goes over the size above.</summary>
+        public bool StretchWindow { get; set; } = false;
+
+        /// <summary>Percent of the screen's width and height that Roblox really draws.</summary>
+        public int StretchSharpness { get; set; } = 67;
+
+        /// <summary>Percent of the normal width you see to the sides. Over 100 shows more.</summary>
+        public int StretchView { get; set; } = 100;
+
         public OverlayCorner Corner { get; set; } = OverlayCorner.BottomLeft;
 
         public bool ShowFramerate { get; set; } = true;

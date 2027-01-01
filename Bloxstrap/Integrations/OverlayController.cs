@@ -86,6 +86,7 @@ namespace Bloxstrap.Integrations
             _remapper = new KeyRemapper(IsRobloxFocusedThreadSafe);
             _pad = new Controller.KeyboardController(IsRobloxFocusedThreadSafe, () => Controller.KeyboardController.IsAnotherRobloxInFront(robloxProcessId), () => _antiAfk?.NoteActivity()) { NeedsRestart = !hearsControllers };
             _pad.FrameRate = () => _frameRate.Running ? _frameRate.GetFrameRate() : 0;
+            _stretchMouse = new StretchMouse(() => IsRobloxFocusedThreadSafe() && !_pad.HasMouse, OnStretchedMove);
             _rawMouse = new Controller.RawMouse(_pad.AddMouse, () => _pad.HasMouse);
             _hooks = new InputHooks { ShouldCountClicks = IsRobloxFocused, Intercept = InterceptInput, KeepKey = KeepsKey };
             _hooks.KeyPressed += OnKeyPressed;
@@ -145,6 +146,7 @@ namespace Bloxstrap.Integrations
             _options.Changed += (_, _) =>
             {
                 Guard(UpdateShader); // right away, so you see it change while picking
+                Guard(UpdateWindowSize);
                 _hud.ApplyVisibility(App.Settings.Prop.Overlay, _frameRate.Running);
                 _hintUntil = DateTime.Now.AddSeconds(5);
             };
@@ -215,8 +217,20 @@ namespace Bloxstrap.Integrations
             return new Macros.ScreenRect(topLeft.X, topLeft.Y, rect.Right, rect.Bottom);
         }
 
-        /// <summary>Roblox's client area in screen pixels, plus its DPI scale.</summary>
+        /// <summary>Where you see the game: Roblox's client area, or the whole screen when it's stretched.</summary>
         private bool TryGetRobloxClientRect(out RECT rect, out double scale)
+        {
+            if (!TryGetGameRect(out rect, out scale))
+                return false;
+
+            if (Stretching(GetRobloxWindow()) is RECT screen)
+                rect = screen;
+
+            return true;
+        }
+
+        /// <summary>Roblox's client area in screen pixels, plus its DPI scale.</summary>
+        private bool TryGetGameRect(out RECT rect, out double scale)
         {
             rect = default;
             scale = 1;
@@ -261,6 +275,45 @@ namespace Bloxstrap.Integrations
             }
         }
 
+        private readonly WindowSizer _windowSizer = new();
+        private readonly StretchMouse _stretchMouse;
+
+        /// <summary>The screen Roblox is stretched over, or null when it isn't.</summary>
+        private RECT? Stretching(IntPtr window)
+        {
+            var overlay = App.Settings.Prop.Overlay;
+
+            if (!overlay.StretchWindow || _shaderFailed || window == IntPtr.Zero || _windowSizer.Status != "" || IsIconic(window))
+                return null;
+
+            var screen = System.Windows.Forms.Screen.FromHandle(window).Bounds;
+            return new RECT { Left = screen.Left, Top = screen.Top, Right = screen.Right, Bottom = screen.Bottom };
+        }
+
+        private long _movedAt;
+
+        /// <summary>For macros and anti-AFK. They don't need all of a mouse that reports a thousand times a second.</summary>
+        private void OnStretchedMove(int x, int y)
+        {
+            if (Environment.TickCount64 - _movedAt < 15)
+                return;
+
+            _movedAt = Environment.TickCount64;
+            Application.Current?.Dispatcher.BeginInvoke(() => Guard(() => _hooks.MouseMovedTo(x, y)));
+        }
+
+        private void UpdateWindowSize()
+        {
+            var overlay = App.Settings.Prop.Overlay;
+            IntPtr window = GetRobloxWindow();
+
+            _windowSizer.Update(window, overlay.StretchWindow ? WindowSizer.ForScreen(window, overlay.StretchSharpness, overlay.StretchView)
+                : overlay.OwnWindowSize ? (overlay.WindowWidth, overlay.WindowHeight) : null, wholeOnScreen: overlay.StretchWindow);
+
+            _options.WindowSizeStatus = overlay.StretchWindow && _shaderFailed ? "Can't stretch on this PC right now." : _windowSizer.Status;
+            _stretchMouse.Update(IsRobloxFocused() && Stretching(window) is not null ? window : IntPtr.Zero);
+        }
+
         #region Shaders
         private Shaders.ShaderOverlay? _shader;
         private IntPtr _shaderWindow;
@@ -292,19 +345,21 @@ namespace Bloxstrap.Integrations
 
             bool makeFrames = App.Settings.Prop.Overlay.MakeFrames;
 
-            if (look == ShaderLook.None && !makeFrames)
+            bool stretch = Stretching(window) is not null;
+
+            if (look == ShaderLook.None && !makeFrames && !stretch)
                 _shaderFailed = false; // turning it on again gives it another go
 
-            if (look == ShaderLook.None && !makeFrames || !_playingHere || _shaderFailed || window == IntPtr.Zero || !Shaders.ShaderOverlay.Supported)
+            if (look == ShaderLook.None && !makeFrames && !stretch || !_playingHere || _shaderFailed || window == IntPtr.Zero || !Shaders.ShaderOverlay.Supported)
             {
                 StopShader();
                 return;
             }
 
-            if (_shader is null || _shaderWindow != window)
+            if (_shader is null || _shaderWindow != window || _shader.Stretch != stretch)
             {
                 StopShader();
-                _shader = new Shaders.ShaderOverlay(window, look, makeFrames);
+                _shader = new Shaders.ShaderOverlay(window, look, makeFrames, stretch);
                 _shader.Failed += message => Application.Current.Dispatcher.BeginInvoke(() =>
                 {
                     _shaderFailed = true;
@@ -480,6 +535,7 @@ namespace Bloxstrap.Integrations
             UpdateController(robloxFocused);
             UpdateShader();
 
+            UpdateWindowSize();
             KeepMenuInPlace(robloxFocused);
 
             // a yes/no question must not get lost behind the game
@@ -630,6 +686,11 @@ namespace Bloxstrap.Integrations
         {
             if (!TryGetRobloxClientRect(out var client, out double scale) || _hud.Handle == IntPtr.Zero)
                 return;
+
+            // smaller in a small window, or there's nothing left of the game
+            double shrink = Math.Clamp(Math.Min((client.Right - client.Left) / (640 * scale), (client.Bottom - client.Top) / (430 * scale)), .45, 1);
+            _hud.Shrink(shrink);
+            scale *= shrink;
 
             GetWindowRect(_hud.Handle, out var hudRect);
             int width = hudRect.Right - hudRect.Left;
@@ -849,7 +910,7 @@ namespace Bloxstrap.Integrations
 
             bool hasMouse = _pad.HasMouse;
 
-            if (hasMouse && TryGetRobloxClientRect(out var client, out _))
+            if (hasMouse && TryGetGameRect(out var client, out _))
             {
                 int x = (client.Left + client.Right) / 2, y = (client.Top + client.Bottom) / 2;
                 (_cursorCover ??= new CursorCover()).ShowAt(x, y);
@@ -1014,11 +1075,27 @@ namespace Bloxstrap.Integrations
             return _menu;
         }
 
-        /// <summary>Puts the menu exactly over Roblox's picture.</summary>
+        /// <summary>Where the menu goes: over Roblox's picture, or past its edges if that's too small to read anything.</summary>
+        private static RECT MenuArea(RECT client, double scale)
+        {
+            int width = Math.Max(client.Right - client.Left, (int)(900 * scale)), height = Math.Max(client.Bottom - client.Top, (int)(580 * scale));
+
+            if (width == client.Right - client.Left && height == client.Bottom - client.Top)
+                return client;
+
+            var screen = System.Windows.Forms.Screen.FromRectangle(System.Drawing.Rectangle.FromLTRB(client.Left, client.Top, client.Right, client.Bottom)).WorkingArea;
+            int left = Math.Max(screen.Left, Math.Min((client.Left + client.Right - width) / 2, screen.Right - width));
+            int top = Math.Max(screen.Top, Math.Min((client.Top + client.Bottom - height) / 2, screen.Bottom - height));
+            return new RECT { Left = left, Top = top, Right = left + width, Bottom = top + height };
+        }
+
+        /// <summary>Puts the menu over Roblox's picture.</summary>
         private void PlaceMenu(OverlayMenuWindow menu, bool activate)
         {
-            if (!TryGetRobloxClientRect(out var client, out _))
+            if (!TryGetRobloxClientRect(out var client, out double scale))
                 return;
+
+            client = MenuArea(client, scale);
 
             // already there: leave the window order alone, or it would keep jumping in front of the counters
             if (!activate && menu.IsVisible && GetWindowRect(menu.Handle, out var now)
@@ -1573,6 +1650,7 @@ namespace Bloxstrap.Integrations
                 _macroWatcher?.Dispose();
                 _hooks.Dispose();
                 _rawMouse.Dispose();
+                _stretchMouse.Dispose();
                 _cursorCover?.Close();
                 _holdTimer.Stop();
                 _prepareTimer.Stop();

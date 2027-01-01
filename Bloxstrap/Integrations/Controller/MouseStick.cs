@@ -10,7 +10,9 @@ namespace Bloxstrap.Integrations.Controller
         // controller sensitivity back to 1 when it starts, so it can't go any faster.
         private const float FullStick = 480;
 
-        private const float Longest = .25f; // a flick faster than the stick can turn doesn't keep turning longer than this
+        // Seconds of turning it may be behind the mouse. Just enough for small quick movements: with more, the camera keeps going
+        // after a big one has stopped, and that feels a lot worse than turning a bit less.
+        private const float Longest = .025f;
 
         private readonly object _lock = new();
         private readonly List<(double Time, float X, float Y)> _moves = new();
@@ -21,13 +23,14 @@ namespace Bloxstrap.Integrations.Controller
 
         public static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-        public void Add(int x, int y)
+        /// <param name="correction">Not a new movement, the last one was a bit more or less than this knew.</param>
+        public void Add(float x, float y, bool correction = false)
         {
             lock (_lock)
             {
-                // the other way now, so forget the rest of a flick
-                _x = _x * x < 0 ? x : _x + x;
-                _y = _y * y < 0 ? y : _y + y;
+                // the other way now, so forget what's left
+                _x = _x * x < 0 && !correction ? x : _x + x;
+                _y = _y * y < 0 && !correction ? y : _y + y;
             }
         }
 

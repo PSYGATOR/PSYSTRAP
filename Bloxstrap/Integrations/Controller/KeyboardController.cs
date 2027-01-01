@@ -149,12 +149,12 @@ namespace Bloxstrap.Integrations.Controller
         public bool HasMouse => _mouse && _enabled && !_paused && !_menuOpen && Connected && _isTargetFocused();
 
         /// <summary>For <see cref="RawMouse"/>.</summary>
-        public void AddMouse(int x, int y)
+        public void AddMouse(float x, float y, bool correction)
         {
             if (!HasMouse)
                 return;
 
-            _mouseStick.Add(x, y);
+            _mouseStick.Add(x, y, correction);
             _noteActivity();
             _wake.Set();
         }

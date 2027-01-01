@@ -153,6 +153,161 @@ namespace Bloxstrap.UI.ViewModels.Overlay
         }
         #endregion
 
+        #region Window size
+        private const string OwnSize = "off", CustomSize = "custom";
+
+        private bool _customSizePicked;
+
+        public IReadOnlyList<KeyValuePair<string, string>> WindowSizes { get; } = new List<KeyValuePair<string, string>>
+        {
+            new(OwnSize, "Normal"),
+            new("320x180", "Tiny (320 x 180)"),
+            new("640x360", "Small (640 x 360)"),
+            new("960x540", "Medium (960 x 540)"),
+            new("1280x720", "Big (1280 x 720)"),
+            new("960x720", "Old TV (960 x 720)"),
+            new("1600x450", "Wide (1600 x 450)"),
+            new(CustomSize, "Custom")
+        };
+
+        public string WindowSize
+        {
+            get
+            {
+                if (!Overlay.OwnWindowSize)
+                    return OwnSize;
+
+                string size = $"{Overlay.WindowWidth}x{Overlay.WindowHeight}";
+                return !_customSizePicked && WindowSizes.Any(choice => choice.Key == size) ? size : CustomSize;
+            }
+            set
+            {
+                if (value is null || value == WindowSize)
+                    return;
+
+                _customSizePicked = value == CustomSize;
+                Overlay.OwnWindowSize = value != OwnSize;
+
+                if (value is not (OwnSize or CustomSize))
+                    SetWindowSize(value);
+
+                Commit(nameof(WindowSize));
+                OnPropertyChanged(nameof(CustomWindowSize));
+                OnPropertyChanged(nameof(CustomWindowSizeVisibility));
+            }
+        }
+
+        public System.Windows.Visibility CustomWindowSizeVisibility => Shown(WindowSize == CustomSize);
+
+        /// <summary>"640 x 360", or any two numbers with something in between.</summary>
+        public string CustomWindowSize
+        {
+            get => $"{Overlay.WindowWidth} x {Overlay.WindowHeight}";
+            set
+            {
+                string before = CustomWindowSize;
+
+                if (SetWindowSize(value) && CustomWindowSize != before)
+                    Commit(nameof(CustomWindowSize));
+
+                OnPropertyChanged(nameof(CustomWindowSize));
+            }
+        }
+
+        private static bool SetWindowSize(string text)
+        {
+            var numbers = Regex.Match(text, @"^\s*(\d{1,5})\D+(\d{1,5})\s*$");
+
+            if (!numbers.Success)
+                return false;
+
+            Overlay.WindowWidth = Math.Clamp(int.Parse(numbers.Groups[1].Value, CultureInfo.InvariantCulture), Integrations.WindowSizer.Smallest, Integrations.WindowSizer.Widest);
+            Overlay.WindowHeight = Math.Clamp(int.Parse(numbers.Groups[2].Value, CultureInfo.InvariantCulture), Integrations.WindowSizer.Smallest, Integrations.WindowSizer.Tallest);
+            return true;
+        }
+
+        public IReadOnlyList<KeyValuePair<int, string>> StretchChoices { get; } = new List<KeyValuePair<int, string>>
+        {
+            new(0, "Off"),
+            new(50, "Most FPS"),
+            new(67, "Balanced"),
+            new(80, "Sharper")
+        };
+
+        /// <summary>How sharp the stretched picture is, 0 when it's off.</summary>
+        public int Stretch
+        {
+            get => !Overlay.StretchWindow ? 0 : StretchChoices.Skip(1).MinBy(choice => Math.Abs(choice.Key - Overlay.StretchSharpness)).Key;
+            set
+            {
+                if (value == Stretch)
+                    return;
+
+                Overlay.StretchWindow = value != 0;
+
+                if (value != 0)
+                    Overlay.StretchSharpness = value;
+
+                Commit(nameof(Stretch));
+                OnPropertyChanged(nameof(StretchVisibility));
+                OnPropertyChanged(nameof(CanPickWindowSize));
+            }
+        }
+
+        public System.Windows.Visibility StretchVisibility => Shown(Overlay.StretchWindow);
+
+        /// <summary>Stretching picks the size by itself.</summary>
+        public bool CanPickWindowSize => !Overlay.StretchWindow;
+
+        public int StretchView
+        {
+            get => Overlay.StretchView;
+            set
+            {
+                if (value == Overlay.StretchView)
+                    return;
+
+                Overlay.StretchView = value;
+                Commit(nameof(StretchView));
+                OnPropertyChanged(nameof(StretchViewText));
+            }
+        }
+
+        public string StretchViewText
+        {
+            get
+            {
+                // Roblox shows 70 degrees up and down unless the game says something else
+                var screen = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+                double Sides(double percent) => Math.Atan(Math.Tan(35 * Math.PI / 180) * screen.Width / screen.Height * percent / 100) * 360 / Math.PI;
+                int normal = (int)Math.Round(Sides(100)), now = (int)Math.Round(Sides(StretchView));
+
+                return StretchView switch
+                {
+                    100 => $"Normal, about {normal} degrees to the sides.",
+                    > 100 => $"About {now} degrees to the sides, normal is {normal}. You see more, and things look thinner.",
+                    _ => $"About {now} degrees to the sides, normal is {normal}. You see less, and things look wider."
+                };
+            }
+        }
+
+        private string _windowSizeStatus = "";
+
+        /// <summary>Why the window doesn't have that size right now (in-game menu only).</summary>
+        public string WindowSizeStatus
+        {
+            get => _windowSizeStatus;
+            set
+            {
+                if (value == _windowSizeStatus)
+                    return;
+
+                _windowSizeStatus = value;
+                OnPropertyChanged(nameof(WindowSizeStatus));
+            }
+        }
+        #endregion
+
         /// <summary>The Controller page (in-game menu only).</summary>
         public ControllerOptionsViewModel Controller { get; } = new(inGame: true);
 

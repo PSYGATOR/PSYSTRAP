@@ -44,6 +44,9 @@ namespace Bloxstrap.Models.Entities
 
         public bool IsTeleport { get; set; } = false;
 
+        /// <summary>PSYstrap: you left this server because the game sent you to another one (a sub place, a match...).</summary>
+        public bool LeftByTeleport { get; set; } = false;
+
         public ServerType ServerType { get; set; } = ServerType.Public;
 
         public DateTime TimeJoined { get; set; }

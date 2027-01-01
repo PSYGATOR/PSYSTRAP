@@ -29,6 +29,8 @@ Everything Bloxstrap does (mods, fast flags, Discord status, etc.), plus:
 - **Potato mode** - lowest graphics in one click.
 - **Home page** - jump back into games you played recently, play favourites in one click, see what's open and what you played most this week.
 - **Everyday stuff** - rejoin when you get disconnected, anti-AFK, remap keys and side mouse buttons, a different FPS cap or potato mode per game, playtime per game, a popup when a friend starts playing, background windows muted.
+- **Full screen boost** - Roblox runs in a small window and still fills your whole screen, for more real FPS. Comes with an FOV slider.
+- **Any window size** - makes the Roblox window smaller than Roblox lets you, or any other size. A smaller picture can give you more real FPS.
 - **Keyboard as a controller** - Roblox thinks you're on an Xbox controller, for games that only take one. Needs the free ViGEmBus driver. Some games ban for it, so use it at your own risk.
 - **AFK tools** - a one-click AFK setup that opens all your alts, start with Windows, open and close games on a schedule, reopen Roblox if it crashes, freezes or gets stuck joining, wait out internet drops, restart windows that eat too much RAM, keep the PC awake, an AFK history, messages to your phone (Discord webhook, with screenshots and status reports) and a phone remote on your Wi-Fi to check on and rejoin windows.
 - **Server browser** - every public server of a game with player counts, join any of them as any saved account.

@@ -117,7 +117,7 @@ In a game, turn on **Own setup** on the Controller page. From then on that game 
 
 Turn on **Mouse moves the camera** if you don't want to look around with the arrow keys. Your mouse is then the right stick, left click is the right trigger and right click is the left trigger. The slider sets how fast it turns. In the middle it turns about as much as your mouse normally does.
 
-You don't have a cursor while it's on. Press F2 to get it back, for example to click a menu. A controller stick can't turn faster than 240 degrees a second, so a fast flick takes a moment to catch up, and a really big one won't turn as far as you're used to.
+You don't have a cursor while it's on. Press F2 to get it back, for example to click a menu. A controller stick can't turn faster than 240 degrees a second, so a fast flick won't turn as far as you're used to. The camera stops when your mouse does.
 
 **Leave this off in shooters.** Roblox itself has no aim assist, but some shooters add it for controller players. With a mouse on top that's cheating, and it's what games ban for.
 

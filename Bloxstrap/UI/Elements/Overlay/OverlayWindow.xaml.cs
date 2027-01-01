@@ -37,6 +37,19 @@ namespace Bloxstrap.UI.Elements.Overlay
             SetWindowLong(Handle, GWL_EXSTYLE, style | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
         }
 
+        private double _size = 1;
+
+        /// <param name="size">1 is the normal size.</param>
+        public void Shrink(double size)
+        {
+            if (Math.Abs(size - _size) < .01)
+                return;
+
+            _size = size;
+            WidgetPanel.LayoutTransform = new ScaleTransform(size, size);
+            UpdateLayout();
+        }
+
         public void ApplyVisibility(OverlaySettings settings, bool framerateAvailable)
         {
             _lastSettings = settings;

@@ -51,6 +51,10 @@ There's no RivaTuner option: RivaTuner's limiter didn't work on Roblox in testin
 
 It can only bring the frame rate down: if the FPS cap above is 60, a live limit of 90 does nothing. Set the cap high (or Custom) if you want room. The in-game menu shows what the limit is doing right now.
 
+**Full screen boost** - more real FPS while you still play full screen, and an FOV slider. See [Full screen boost](#full-screen-boost).
+
+**Window size** - makes the Roblox window any size you want. See [Window size](#window-size).
+
 **Frame generator** - draws extra frames between the real ones, so it looks smoother. See [Frame generator](#frame-generator).
 
 **Potato mode** - turns everything down: lowest textures, no grass, no anti-aliasing, lowest detail, graphics level 1. Good for slow PCs, bad wifi (less to download when you join a game) and running lots of windows. It only uses flags that Roblox still allows, and it kicks in next time Roblox opens.
@@ -111,6 +115,44 @@ Windows gives PSYstrap a copy of the Roblox window, the same way OBS records one
 - To record it, capture your whole screen. If you capture just the Roblox window you get the normal look.
 - While a smart macro or turn taking is running, the shader doesn't show up in screenshots or recordings. That way the macro still sees the game's real colours. You still see the shader.
 - It needs Windows 10 version 2004 or newer. On Windows 10 you may get a thin yellow line around Roblox while it's on. Windows draws that and it can't be turned off there.
+
+## Full screen boost
+
+Roblox runs in a small window, and PSYstrap stretches its picture over your whole screen. Roblox has a lot less to draw, so you get more real FPS, the kind other people see in games that show it. You still play full screen. Turn it on on the Speed page of the in-game menu or in Settings > Overlay.
+
+- **Most FPS** draws half of your screen's width and height. It's the blurriest.
+- **Balanced** draws about two thirds.
+- **Sharper** draws 80%. It gains the least.
+
+In our test in Crossroads, Most FPS got about 510 FPS where a normal full size window got about 330. How much you get depends on your PC and the game.
+
+**Raise your FPS cap for it.** If you already reach your cap, the number can't go up.
+
+### FOV
+
+With the boost on there's an FOV slider. Roblox always shows the same amount up and down, so PSYstrap changes the shape of the window. More FOV means you see more to the sides and everything looks thinner. Less FOV is the other way around. It doesn't change the game's own FOV setting.
+
+Seeing more to the sides helps in shooters. Roblox hasn't said if they're fine with that, and a game can have its own rules, so use it at your own risk.
+
+### Good to know
+
+- Nothing is put into the game. It works on a copy of the picture, like the [shaders](#shaders).
+- What you see is about 8 ms later than without it. For games where every click counts, leave it off.
+- Shaders, the frame generator, macros and the keyboard controller work together with it.
+- When you switch to another program you see the small window. The full picture is back when you click on Roblox.
+- F11 turns it off until you press F11 again.
+- The window size below doesn't do anything while it's on.
+
+## Window size
+
+Roblox doesn't let you make its window smaller than 800 x 600. This does. Pick a size on the Speed page of the in-game menu or in Settings > Overlay, or pick **Custom** and type your own, like `700 x 300`. Anything from 100 x 100 up works, even bigger than your screen. It changes right away and Roblox doesn't have to restart. Nothing is put into the game, PSYstrap only sizes the window.
+
+- **It can give you real FPS**, the kind other people see in games that show it. A smaller picture is less work for your graphics card. In our test in Crossroads it went from about 360 FPS on a full 1920 x 1080 screen to about 590 at 640 x 360. How much you get depends on your PC and the game.
+- **Your FPS cap still counts.** If you already reach the cap you won't see a higher number, but your graphics card has less to do.
+- It's for every Roblox window, so it's also handy for alts.
+- If you maximize Roblox or press F11 it leaves it alone until you go back to a normal window.
+- In really small windows parts of Roblox's own menus get cut off. The PSYstrap menu goes past the edges so you can always read it.
+- Pick **Normal** to get your old window back.
 
 ## Frame generator
 

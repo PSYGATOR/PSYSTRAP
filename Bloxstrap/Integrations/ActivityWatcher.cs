@@ -27,6 +27,13 @@ namespace Bloxstrap.Integrations
         private int _logEntriesRead = 0;
         private bool _teleportMarker = false;
         private bool _reservedTeleportMarker = false;
+
+        // PSYstrap: a teleport leaves the old server within a second. A marker older than this is from one that failed
+        private static readonly TimeSpan TeleportMarkerLife = TimeSpan.FromSeconds(60);
+        private DateTime _teleportedAt = DateTime.MinValue;
+
+        // PSYstrap: the old server was already closed out because the next join came first, so skip its late goodbye line
+        private DateTime _skipDisconnectUntil = DateTime.MinValue;
         
         public event EventHandler<string>? OnLogEntry;
         public event EventHandler? OnGameJoin;
@@ -158,6 +165,7 @@ namespace Bloxstrap.Integrations
             if (logMessage.StartsWith(GameLeavingEntry))
             {
                 App.Logger.WriteLine(LOG_IDENT, "User is back into the desktop app");
+                ClearTeleport();
                 
                 OnAppClose?.Invoke(this, EventArgs.Empty);
 
@@ -172,6 +180,20 @@ namespace Bloxstrap.Integrations
                 }
 
                 return;
+            }
+
+            if (DateTime.Now < _skipDisconnectUntil && logMessage.StartsWith(GameDisconnectedEntry))
+            {
+                _skipDisconnectUntil = DateTime.MinValue;
+                return;
+            }
+
+            // PSYstrap: on a teleport the new join can get logged before the old server's disconnect
+            if (InGame && logMessage.StartsWith(GameJoiningEntry) && !logMessage.Contains(Data.JobId, StringComparison.Ordinal))
+            {
+                App.Logger.WriteLine(LOG_IDENT, "Joining the next server before the old one said goodbye");
+                _skipDisconnectUntil = DateTime.Now.AddSeconds(30);
+                LeaveCurrentGame(teleport: true);
             }
 
             if (!InGame && Data.PlaceId == 0)
@@ -284,18 +306,18 @@ namespace Bloxstrap.Integrations
                 {
                     App.Logger.WriteLine(LOG_IDENT, $"Disconnected from Game ({Data})");
 
-                    Data.TimeLeft = DateTime.Now;
-                    History.Insert(0, Data);
+                    bool teleport = _teleportMarker && DateTime.Now - _teleportedAt < TeleportMarkerLife;
 
-                    InGame = false;
-                    Data = new();
+                    if (!teleport)
+                        ClearTeleport();
 
-                    OnGameLeave?.Invoke(this, EventArgs.Empty);
+                    LeaveCurrentGame(teleport);
                 }
                 else if (logMessage.StartsWith(GameTeleportingEntry))
                 {
                     App.Logger.WriteLine(LOG_IDENT, $"Initiating teleport to server ({Data})");
                     _teleportMarker = true;
+                    _teleportedAt = DateTime.Now;
 
                     var joinTypeMatch = Regex.Match(logMessage, GameTeleportJoinTypePattern);
                     if (joinTypeMatch.Success && int.TryParse(joinTypeMatch.Groups[1].Value, out int joinTypeId))
@@ -388,6 +410,24 @@ namespace Bloxstrap.Integrations
                     LastRPCRequest = DateTime.Now;
                 }
             }
+        }
+
+        private void LeaveCurrentGame(bool teleport)
+        {
+            Data.TimeLeft = DateTime.Now;
+            Data.LeftByTeleport = teleport;
+            History.Insert(0, Data);
+
+            InGame = false;
+            Data = new();
+
+            OnGameLeave?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void ClearTeleport()
+        {
+            _teleportMarker = false;
+            _reservedTeleportMarker = false;
         }
 
         public void Dispose()

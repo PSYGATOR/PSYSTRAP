@@ -117,6 +117,10 @@ namespace Bloxstrap.Integrations
             if (placeId == 0)
                 return;
 
+            // the game is moving you to another server (sub places, matches...): that isn't a lost connection, however long it takes
+            if (data.LeftByTeleport && !await TeleportFailedAsync(data))
+                return;
+
             // give Roblox a moment: closing the window, a teleport or leaving to the menu all show up in this time
             await Task.Delay(TimeSpan.FromSeconds(6));
 
@@ -147,9 +151,9 @@ namespace Bloxstrap.Integrations
             if (recentText && ServerGoneText.IsMatch(_lastReasonText!) && !isPrivate)
                 serverId = "";
 
-            if (_activity.InGame)
+            if (_activity.InGame || _activity.Data.PlaceId != 0)
             {
-                App.Logger.WriteLine(LOG_IDENT, "Back in a game already (teleport), not rejoining");
+                App.Logger.WriteLine(LOG_IDENT, "Already in or joining another server, not rejoining");
                 return;
             }
 
@@ -211,6 +215,46 @@ namespace Bloxstrap.Integrations
             App.Logger.WriteLine(LOG_IDENT, $"Lost the server ({why}), rejoining {placeId}/{(serverId.Length > 0 ? serverId : "any server")}");
             AfkLog.Add(AfkLog.Kind.Rejoined, data, serverId.Length > 0 ? "same server" : "another server");
             Accounts.ClientRejoin.RejoinServer(_robloxPid, placeId, serverId, accessCode, isPrivate, userId);
+        }
+
+        /// <summary>
+        /// Waits for a teleport to get somewhere. True only if it clearly went wrong: Roblox gave a disconnect reason and
+        /// nothing was joined after it, or it's been longer than the "stuck joining" limit (off = wait forever).
+        /// </summary>
+        private async Task<bool> TeleportFailedAsync(ActivityData left)
+        {
+            var leftAt = left.TimeLeft ?? DateTime.Now;
+            int limit = App.Settings.Prop.Afk.StuckJoinMinutes;
+
+            while (true)
+            {
+                await Task.Delay(1000);
+
+                // a join that starts and then hangs is ClientCare's job
+                if (_activity.InGame || _activity.Data.PlaceId != 0 || _activity.History.FirstOrDefault() != left)
+                {
+                    App.Logger.WriteLine(LOG_IDENT, "That was a teleport, not rejoining");
+                    return false;
+                }
+
+                if (_activity.IsDisposed || _userLeftAt >= leftAt || !RobloxRunning())
+                {
+                    App.Logger.WriteLine(LOG_IDENT, "Left during a teleport, not rejoining");
+                    return false;
+                }
+
+                if (_lastReasonAt >= leftAt.AddSeconds(-10) && DateTime.Now - _lastReasonAt > TimeSpan.FromSeconds(15))
+                {
+                    App.Logger.WriteLine(LOG_IDENT, "The teleport failed");
+                    return true;
+                }
+
+                if (limit > 0 && DateTime.Now - leftAt > TimeSpan.FromMinutes(limit))
+                {
+                    App.Logger.WriteLine(LOG_IDENT, $"The teleport has been stuck for {limit} minutes");
+                    return true;
+                }
+            }
         }
 
         /// <summary>

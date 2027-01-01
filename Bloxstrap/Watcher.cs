@@ -185,6 +185,10 @@ namespace Bloxstrap
                 if (activity.InGame && activity.Data.UniverseId == game.UniverseId)
                     return;
 
+                // still on the way to the next place
+                if (game.LeftByTeleport && !activity.InGame)
+                    return;
+
                 var played = (game.TimeLeft ?? DateTime.Now) - (game.RootActivity?.TimeJoined ?? game.TimeJoined);
 
                 if (played < TimeSpan.FromMinutes(1))

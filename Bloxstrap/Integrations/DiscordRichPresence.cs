@@ -417,7 +417,13 @@ namespace Bloxstrap.Integrations
                 activity.UniverseDetails = UniverseDetails.LoadFromCache(activity.UniverseId);
             }
 
-            var universeDetails = activity.UniverseDetails!;
+            if (activity.UniverseDetails is null)
+            {
+                App.Logger.WriteLine(LOG_IDENT, "Roblox gave no details for this game, leaving presence empty");
+                return false;
+            }
+
+            var universeDetails = activity.UniverseDetails;
 
             icon = universeDetails.Thumbnail.ImageUrl!;
 

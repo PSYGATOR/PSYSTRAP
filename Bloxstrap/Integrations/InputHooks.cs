@@ -39,6 +39,9 @@ namespace Bloxstrap.Integrations
             Models.Macros.MacroStepKind Kind, int Key, int ScanCode, bool Extended,
             Models.Macros.MacroMouseButton Button, int X, int Y, int WheelDelta, bool Injected);
 
+        /// <summary>A movement of the real mouse that another hook of ours kept to itself.</summary>
+        public void MouseMovedTo(int x, int y) => RawInput?.Invoke(new RawInputEvent(Models.Macros.MacroStepKind.MouseMove, 0, 0, false, default, x, y, 0, false));
+
         /// <summary>Clicks only count while this returns true (e.g. while Roblox is focused).</summary>
         public Func<bool>? ShouldCountClicks { get; set; }
 
